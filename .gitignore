@@ -1,0 +1,36 @@
+.venv
+models
+__pycache__
+# Python
+__pycache__/
+*.pyc
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+
+# Virtual environments
+.venv/
+venv/
+
+# Model weights
+*.safetensors
+*.bin
+*.pt
+*.pth
+checkpoints/
+
+# Environment variables
+.env
+.env.*
+
+# Profiling
+*.trace.json
+profiler_traces/
+
+# IDE
+.vscode/
+.idea/
+
+# Build artifacts
+build/
+dist/
