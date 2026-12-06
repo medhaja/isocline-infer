@@ -79,3 +79,52 @@ Graph-private memory allocations are included in the measurement baseline. Zero 
 ### Next steps
 
 Integrate reusable CUDA Graph execution into autoregressive generation, measure sampling overhead, optimize prefill and implement block-based KV memory management.
+
+## Experiment 9: Continuous Batching and Multi-Request Serving
+
+### Objective
+
+Evaluate the scalability of packed transformer execution, continuous batching, chunked prefill and shared paged KV memory across multiple concurrent inference requests.
+
+### Configuration
+
+- GPU: NVIDIA RTX 3060 Laptop GPU, 6 GB VRAM
+- Model: Qwen2.5-0.5B-Instruct
+- Precision: FP16
+- Workload: 32 requests, each generating 32 output tokens
+- Prompt lengths: 32, 128, 256 and 512 tokens
+- Total output: 1,024 tokens
+- Concurrency limits: 1, 2, 4, 8, 16 and 32
+- KV pool: 1,024 physical blocks, 16 tokens per block
+- Prefix caching: Disabled
+- Execution: PyTorch eager with packed transformer operations
+- Trials: Three per configuration
+
+### Results
+
+| Concurrency | Aggregate TPS | Median TPOT (ms) | Forward calls |
+|---:|---:|---:|---:|
+| 1 | 7.70 | 121.81 | 1,056 |
+| 2 | 12.65 | 151.74 | 536 |
+| 4 | 20.32 | 181.95 | 282 |
+| 8 | 26.78 | 268.00 | 145 |
+| 16 | 30.30 | 453.98 | 83 |
+| 32 | 32.83 | 628.34 | 64 |
+
+### Engineering findings
+
+- Continuous batching improved aggregate output throughput by 4.26×.
+- Transformer forward invocations decreased by 93.94%.
+- Total workload completion time decreased by 76.54%.
+- Peak PyTorch allocated memory increased by only 0.66% across the tested concurrency range.
+- No memory-pressure preemptions occurred.
+- Throughput scaling exhibited diminishing returns beyond concurrency 8–16.
+- Increasing concurrency improved queue-inclusive TTFT but degraded per-request TPOT.
+
+### Suspected bottleneck
+
+Although transformer projections and MLP operations are packed across requests, attention remains a per-request Python loop using gather-based KV reads. This likely increases eager kernel dispatch overhead as concurrency grows. Profiling is required to quantify its contribution.
+
+### Next steps
+
+Implement vectorized batched decode attention, persistent GPU batch metadata, reusable paged CUDA Graph execution and batch-size graph buckets. Compare optimized execution against the existing eager scheduler using identical workloads.

@@ -1,0 +1,49 @@
+from dataclasses import dataclass
+
+import torch
+
+from nanoserve.memory.sequence import SequenceState
+
+
+@dataclass
+class BatchItem:
+
+    state: SequenceState
+
+    token_ids: list[int]
+
+
+@dataclass
+class BatchSegment:
+
+    request_id: str
+
+    start: int
+
+    end: int
+
+    past_length: int
+
+    read_slots: torch.Tensor
+
+    @property
+    def query_length(self):
+        return self.end - self.start
+
+
+@dataclass
+class PackedBatch:
+
+    input_ids: torch.Tensor
+
+    positions: torch.Tensor
+
+    write_slots: torch.Tensor
+
+    last_indices: torch.Tensor
+
+    segments: list[BatchSegment]
+
+    @property
+    def num_tokens(self):
+        return self.input_ids.shape[1]
