@@ -515,8 +515,10 @@ async def stream_completion(
 
         return chunk(choice)
 
+    bound = False
     try:
-
+        handle.bind_stream()
+        bound = True
         decoder = IncrementalDetokenizer(tokenizer)
 
         if is_chat:
@@ -556,16 +558,13 @@ async def stream_completion(
 
                     continue
 
-                # Periodic SSE comments keep
-                # idle connections active.
-                if time.monotonic() - last_activity > 10:
-
+                # Sleep until publication/completion, or the SSE heartbeat.
+                remaining = 10.0 - (time.monotonic() - last_activity)
+                if remaining <= 0:
                     yield ": keep-alive\n\n"
-
                     last_activity = time.monotonic()
-
-                await asyncio.sleep(0.005)
-
+                else:
+                    await handle.wait_for_stream_activity(remaining)
                 continue
 
             print(
@@ -649,8 +648,9 @@ async def stream_completion(
 
     finally:
 
-        # Runs when the stream completes or
-        # the streaming coroutine is cancelled.
+        # Runs when the stream completes or is cancelled.
+        if bound:
+            handle.unbind_stream()
         if not handle.result.done():
             handle.cancel()
 
