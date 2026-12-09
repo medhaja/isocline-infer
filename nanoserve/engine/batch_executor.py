@@ -1,3 +1,6 @@
+import os
+import time
+
 import torch
 
 from nanoserve.engine.batch import (
@@ -9,6 +12,9 @@ from nanoserve.engine.batch import (
 from nanoserve.engine.prefix_executor import (
     PrefixModelExecutor
 )
+
+
+from nanoserve.engine.batched_graph import BatchedDecodeGraphs
 
 
 class BatchedModelExecutor(PrefixModelExecutor):
@@ -26,6 +32,19 @@ class BatchedModelExecutor(PrefixModelExecutor):
         self.max_batch_requests = 0
 
         self.failed = False
+        self.decode_graphs = (
+            BatchedDecodeGraphs(self.model, self.cache, self.device)
+            if os.environ.get("NANOSERVE_BATCHED_GRAPH", "0") == "1"
+            and self.device.type == "cuda"
+            else None
+        )
+        self.profile = os.environ.get("NANOSERVE_PROFILE", "0") == "1"
+
+    def memory_stats(self):
+        stats = super().memory_stats()
+        if self.decode_graphs is not None:
+            stats["decode_graphs"] = self.decode_graphs.stats()
+        return stats
 
     def additional_blocks(self, state, count):
 
@@ -133,6 +152,8 @@ class BatchedModelExecutor(PrefixModelExecutor):
         if self.failed:
             raise RuntimeError("Executor is invalidated")
 
+        profile = self.profile
+        started = time.perf_counter() if profile else 0.0
         items = list(items)
 
         if not items:
@@ -175,6 +196,8 @@ class BatchedModelExecutor(PrefixModelExecutor):
             for item in items
         }
 
+        preflight_done = time.perf_counter() if profile else 0.0
+
         try:
 
             for item in items:
@@ -189,15 +212,22 @@ class BatchedModelExecutor(PrefixModelExecutor):
                     len(item.token_ids)
                 )
 
+            reserve_done = time.perf_counter() if profile else 0.0
             batch = self.build_batch(items)
+            build_done = time.perf_counter() if profile else 0.0
 
-            logits = self.model.forward_batch(
-                batch,
-                self.cache
+            logits = (
+                self.decode_graphs.try_forward(batch)
+                if self.decode_graphs is not None else None
             )
+            if logits is None:
+                logits = self.model.forward_batch(batch, self.cache)
+
+            forward_done = time.perf_counter() if profile else 0.0
 
             # Correctness-first synchronization.
             torch.cuda.synchronize(self.device)
+            sync_done = time.perf_counter() if profile else 0.0
 
         except Exception:
 
@@ -249,5 +279,19 @@ class BatchedModelExecutor(PrefixModelExecutor):
             self.max_batch_requests,
             len(items)
         )
+
+        if profile:
+            end = time.perf_counter()
+            print(
+                f"BATCH PROFILE | Requests={len(items)} | Tokens={batch.num_tokens} | "
+                f"Preflight={(preflight_done-started)*1000:.2f}ms | "
+                f"Reserve={(reserve_done-preflight_done)*1000:.2f}ms | "
+                f"Build={(build_done-reserve_done)*1000:.2f}ms | "
+                f"ForwardHost={(forward_done-build_done)*1000:.2f}ms | "
+                f"SyncWait={(sync_done-forward_done)*1000:.2f}ms | "
+                f"CommitAndStats={(end-sync_done)*1000:.2f}ms | "
+                f"Total={(end-started)*1000:.2f}ms",
+                flush=True
+            )
 
         return logits
