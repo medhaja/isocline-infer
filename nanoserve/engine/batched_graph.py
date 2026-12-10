@@ -1,4 +1,4 @@
-"""Experimental, exact-batch-size CUDA graphs over the shared paged KV pool.
+"""Experimental, bucketed CUDA graphs over the shared paged KV pool.
 
 Only all-single-token batches with existing history are eligible. Allocation,
 copy-on-write, scheduling, sampling and commit remain outside the graph.
@@ -16,9 +16,12 @@ BATCH_SIZES = (1, 2, 4, 8, 16, 32)
 CONTEXT_BUCKETS = (64, 128, 256, 512)
 
 
-def graph_key(batch):
+def graph_key(batch, padded=False):
     n = len(batch.segments)
-    if n not in BATCH_SIZES or n != batch.num_tokens:
+    if n == 0 or n != batch.num_tokens:
+        return None
+    size = next((b for b in BATCH_SIZES if b >= n), None) if padded else (n if n in BATCH_SIZES else None)
+    if size is None:
         return None
     lengths = []
     for i, segment in enumerate(batch.segments):
@@ -30,7 +33,7 @@ def graph_key(batch):
     width = next((w for w in CONTEXT_BUCKETS if w >= max(lengths)), None)
     if width is None or n * width > 2 * sum(lengths) and width > 64:
         return None
-    return n, width
+    return size, width
 
 
 def prepare_slots(batch, width):
@@ -49,6 +52,30 @@ def prepare_slots(batch, width):
         lengths, device=padded.device, dtype=torch.long
     )[:, None]
     return padded.reshape(-1), valid
+
+
+def prepare_padded_batch(batch, size, width, scratch):
+    """Build a fixed-shape graph input, without changing real request metadata."""
+    n = batch.num_tokens
+    slots, valid = prepare_slots(batch, width)
+    if size == n:
+        return batch, slots, valid
+    extra = size - n
+    if extra < 0 or scratch is None or scratch.numel() < extra:
+        raise ValueError("Insufficient graph scratch slots")
+    dummy = scratch[:extra]
+    # Each dummy row writes a distinct slot at every layer before gathering it.
+    # A single valid position avoids all-masked softmax and NaNs.
+    dummy_reads = dummy[:, None].expand(extra, width).reshape(-1)
+    dummy_valid = torch.arange(width, device=dummy.device)[None, :] == 0
+    padded = PackedBatch(
+        input_ids=torch.cat((batch.input_ids, batch.input_ids.new_zeros((1, extra))), dim=1),
+        positions=torch.cat((batch.positions, batch.positions.new_zeros(extra))),
+        write_slots=torch.cat((batch.write_slots, dummy)),
+        last_indices=torch.arange(size, device=dummy.device, dtype=torch.long),
+        segments=[],
+    )
+    return padded, torch.cat((slots, dummy_reads)), torch.cat((valid, dummy_valid.expand(extra, width)))
 
 
 @dataclass
@@ -71,10 +98,21 @@ class BatchedDecodeGraphs:
         self.replays = 0
         self.fallbacks = 0
         self.capture_ms = 0.0
+        self.padded = os.environ.get("NANOSERVE_PADDED_GRAPH", "0") == "1"
+        self.scratch = cache.reserve_graph_scratch(max(BATCH_SIZES)) if self.padded else None
+        self.padded_replays = 0
+        self.real_rows = 0
+        self.padding_rows = 0
 
     def stats(self):
         return {
             "captures": self.captures,
+            "padded_enabled": self.padded,
+            "padded_replays": self.padded_replays,
+            "real_rows": self.real_rows,
+            "padding_rows": self.padding_rows,
+            "scratch_slots": self.cache.graph_scratch_slots,
+            "scratch_memory_mib": self.cache.graph_scratch_slots * self.cache.bytes_per_token / 1024**2,
             "replays": self.replays,
             "fallbacks": self.fallbacks,
             "capture_ms": self.capture_ms,
@@ -118,11 +156,12 @@ class BatchedDecodeGraphs:
 
     @torch.inference_mode()
     def try_forward(self, batch):
-        key = graph_key(batch)
+        key = graph_key(batch, padded=self.padded)
         if key is None or (key not in self.entries and len(self.entries) >= self.max_graphs):
             self.fallbacks += 1
             return None
-        slots, valid = prepare_slots(batch, key[1])
+        real_count = batch.num_tokens
+        batch, slots, valid = prepare_padded_batch(batch, key[0], key[1], self.scratch)
         entry = self.entries.get(key)
         if entry is None:
             entry = self._new_entry(batch, slots, valid)
@@ -140,5 +179,8 @@ class BatchedDecodeGraphs:
             entry.valid.copy_(valid)
         entry.graph.replay()
         self.replays += 1
+        self.real_rows += real_count
+        self.padding_rows += key[0] - real_count
+        self.padded_replays += int(key[0] != real_count)
         # Preserve the eager API: later replays cannot overwrite returned logits.
-        return entry.logits.clone()
+        return entry.logits[:real_count].clone()

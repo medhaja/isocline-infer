@@ -53,6 +53,29 @@ class PagedKVCache:
         )
 
         self.requests = {}
+        self.graph_scratch_slots = 0
+
+    def reserve_graph_scratch(self, slots):
+        """Extend physical storage before any request or graph uses it.
+
+        Scratch blocks are deliberately invisible to the request allocator.
+        """
+        if slots <= 0 or self.graph_scratch_slots:
+            raise ValueError("Invalid or repeated scratch reservation")
+        if self.requests or self.allocator.num_used:
+            raise RuntimeError("Scratch must be reserved before cache use")
+        blocks = (slots + self.block_size - 1) // self.block_size
+        shape = list(self.keys.shape)
+        shape[1] = self.num_blocks + blocks
+        keys = torch.empty(shape, device=self.device, dtype=self.dtype)
+        values = torch.empty_like(keys)
+        self.keys, self.values = keys, values
+        self.graph_scratch_slots = blocks * self.block_size
+        return torch.arange(
+            self.num_blocks * self.block_size,
+            self.num_blocks * self.block_size + slots,
+            device=self.device, dtype=torch.long
+        )
 
     @property
     def bytes_per_token(self):
