@@ -1,0 +1,9 @@
+[
+  {
+    "path": "nanoserve/memory/int8_paged_cache.py",
+    "old": "    raise ValueError(f\"Unsupported NANOSERVE_KV_CACHE_DTYPE: {mode!r}\")",
+    "new": "    if mode in (\"k8g16_v4s8\", \"k8g16_v4s4\", \"k8g16_v4a16\", \"k8g16_v4a8\",\n                \"k8g8_v4a16\", \"k8g32_v4a8\"):\n        from nanoserve.memory.mixed_kv_reference import MixedKVReferenceCache\n        return MixedKVReferenceCache(config,num_blocks,block_size,device,dtype,mode=mode)\n    raise ValueError(f\"Unsupported NANOSERVE_KV_CACHE_DTYPE: {mode!r}\")",
+    "before_sha256": "a165394851f11e5acb5b5fe81ae3c3dd6e83fa6db0bbd30d1e37f43192356404",
+    "after_sha256": "5da438904257bb6adbc1cfc29bf7b2cce1eac6a74c458a42a154ed7208740963"
+  }
+]

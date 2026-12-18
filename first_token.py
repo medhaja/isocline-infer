@@ -11,7 +11,7 @@ model = load_model(model_path)
 
 tokenizer = Tokenizer(model_path)
 
-prompt = "The capital of India's capital is "
+prompt = "The capital of India is"
 
 tokens = tokenizer.encode(prompt)
 

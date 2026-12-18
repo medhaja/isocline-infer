@@ -1,0 +1,9 @@
+[
+  {
+    "path": "nanoserve/models/attention.py",
+    "old": "                result = grouped_attention(\n                    q_segment,\n                    k_segment,\n                    v_segment,\n                    causal=True\n                )",
+    "new": "                # M6A: opt-in memory-efficient packed prefill. Preserve\n                # the exact existing path for single-token decode.\n                if segment.query_length > 1:\n                    from nanoserve.models.prefill_attention import prefill_attention\n                    result = prefill_attention(q_segment, k_segment, v_segment)\n                else:\n                    result = grouped_attention(\n                        q_segment,\n                        k_segment,\n                        v_segment,\n                        causal=True\n                    )",
+    "before_sha256": "cc405995cc9d2fd74f8b94a5a0b176341561a86453e6b2993b2c0291fe65b5a1",
+    "after_sha256": "165c0dded01216cc00b4c389f60bb308ac659f4448710f60d2d98dbaf0effb0e"
+  }
+]

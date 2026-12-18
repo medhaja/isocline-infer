@@ -1,0 +1,9 @@
+[
+  {
+    "path": "nanoserve/models/weight_loader.py",
+    "old": "    # NANOSERVE_PACKED_CHECKPOINT_V9\n    if weight_quantization == \"checkpoint\":\n        from nanoserve.models.quantized_checkpoint import load_quantized_checkpoint\n\n        checkpoint_path = os.environ.get(\"NANOSERVE_QUANTIZED_CHECKPOINT\") or model_path\n        return load_quantized_checkpoint(\n            checkpoint_path, assets_path=model_path, device=device, dtype=dtype\n        )\n\n    if weight_quantization not in (\"fp16\", \"int8\", \"int4\", \"mixed\"):\n        raise ValueError(\n            f\"Unsupported weight quantization: {weight_quantization!r}; \"\n            \"expected fp16, int8, int4, mixed or checkpoint\"\n        )\n\n",
+    "new": "    # NANOSERVE_STREAMING_INT4_M7A\n    if weight_quantization == \"int4_stream\":\n        from nanoserve.models.streaming_int4_loader import load_streaming_int4\n        return load_streaming_int4(model_path, device=device, dtype=dtype)\n    # NANOSERVE_PACKED_CHECKPOINT_V9\n    if weight_quantization == \"checkpoint\":\n        from nanoserve.models.quantized_checkpoint import load_quantized_checkpoint\n\n        checkpoint_path = os.environ.get(\"NANOSERVE_QUANTIZED_CHECKPOINT\") or model_path\n        return load_quantized_checkpoint(\n            checkpoint_path, assets_path=model_path, device=device, dtype=dtype\n        )\n\n    if weight_quantization not in (\"fp16\", \"int8\", \"int4\", \"mixed\"):\n        raise ValueError(\n            f\"Unsupported weight quantization: {weight_quantization!r}; \"\n            \"expected fp16, int8, int4, int4_stream, mixed or checkpoint\"\n        )\n\n",
+    "before_sha256": "e4d4781195470af20d8eba7f27013d4cfceeb7efe884616d09750f7d01158a9a",
+    "after_sha256": "1c8145a74c7463417156a8e28b7615fbd15d0c8e44b4c97d0c7236719569807f"
+  }
+]

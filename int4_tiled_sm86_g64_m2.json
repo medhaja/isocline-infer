@@ -1,0 +1,159 @@
+{
+  "schema": 1,
+  "kind": "nanoserve-int4-tiled-m2",
+  "group_size": 64,
+  "capability": [
+    8,
+    6
+  ],
+  "minimum_speedup": 1.1,
+  "gpu": "NVIDIA GeForce RTX 3060 Laptop GPU",
+  "torch": "2.15.0+cu132",
+  "sm_count": 30,
+  "base_profile_sha256": "2c9b35e2d129ae2c08a4508b1844b3f637cfd4f90cc5e1b457325ebdc8591973",
+  "routes": [
+    {
+      "k": 896,
+      "n": 896,
+      "m": 64,
+      "bias": true,
+      "tile": "32x32",
+      "legacy_backend": "v3_s2",
+      "best_previous_us": 26.129066944122314,
+      "tiled_us": 20.283732811609905,
+      "adaptive_us": 26.129066944122314
+    },
+    {
+      "k": 896,
+      "n": 896,
+      "m": 128,
+      "bias": true,
+      "tile": "32x32",
+      "legacy_backend": "v2",
+      "best_previous_us": 43.45173438390096,
+      "tiled_us": 25.448532899220783,
+      "adaptive_us": 43.45173438390096
+    },
+    {
+      "k": 896,
+      "n": 896,
+      "m": 256,
+      "bias": true,
+      "tile": "32x64",
+      "legacy_backend": "v2",
+      "best_previous_us": 83.43040148417155,
+      "tiled_us": 39.01013135910034,
+      "adaptive_us": 83.43040148417155
+    },
+    {
+      "k": 896,
+      "n": 4864,
+      "m": 4,
+      "bias": false,
+      "tile": "16x64",
+      "legacy_backend": "v3_s2",
+      "best_previous_us": 29.617067178090412,
+      "tiled_us": 25.693867603937786,
+      "adaptive_us": 29.617067178090412
+    },
+    {
+      "k": 896,
+      "n": 4864,
+      "m": 8,
+      "bias": false,
+      "tile": "16x64",
+      "legacy_backend": "v3_s2",
+      "best_previous_us": 29.59573268890381,
+      "tiled_us": 26.280534267425537,
+      "adaptive_us": 30.26133378346761
+    },
+    {
+      "k": 896,
+      "n": 4864,
+      "m": 16,
+      "bias": false,
+      "tile": "16x64",
+      "legacy_backend": "v2",
+      "best_previous_us": 37.83466815948486,
+      "tiled_us": 26.88000003496806,
+      "adaptive_us": 38.6026660601298
+    },
+    {
+      "k": 896,
+      "n": 4864,
+      "m": 32,
+      "bias": false,
+      "tile": "32x32",
+      "legacy_backend": "v2",
+      "best_previous_us": 58.1717332204183,
+      "tiled_us": 33.39306513468424,
+      "adaptive_us": 58.35306644439697
+    },
+    {
+      "k": 896,
+      "n": 4864,
+      "m": 64,
+      "bias": false,
+      "tile": "32x32",
+      "legacy_backend": "v2",
+      "best_previous_us": 108.40746561686198,
+      "tiled_us": 62.894932428995766,
+      "adaptive_us": 108.40746561686198
+    },
+    {
+      "k": 896,
+      "n": 4864,
+      "m": 128,
+      "bias": false,
+      "tile": "32x32",
+      "legacy_backend": "v2",
+      "best_previous_us": 199.7034708658854,
+      "tiled_us": 111.12746397654216,
+      "adaptive_us": 199.89546140034994
+    },
+    {
+      "k": 896,
+      "n": 4864,
+      "m": 256,
+      "bias": false,
+      "tile": "32x64",
+      "legacy_backend": "v2",
+      "best_previous_us": 378.90345255533856,
+      "tiled_us": 211.74186070760092,
+      "adaptive_us": 379.315185546875
+    },
+    {
+      "k": 4864,
+      "n": 896,
+      "m": 64,
+      "bias": false,
+      "tile": "32x32",
+      "legacy_backend": "v3_s8",
+      "best_previous_us": 142.21439361572266,
+      "tiled_us": 126.6261339187622,
+      "adaptive_us": 142.21439361572266
+    },
+    {
+      "k": 4864,
+      "n": 896,
+      "m": 128,
+      "bias": false,
+      "tile": "32x32",
+      "legacy_backend": "v2",
+      "best_previous_us": 326.51519775390625,
+      "tiled_us": 172.70612716674805,
+      "adaptive_us": 328.38185628255206
+    },
+    {
+      "k": 4864,
+      "n": 896,
+      "m": 256,
+      "bias": false,
+      "tile": "32x64",
+      "legacy_backend": "v2",
+      "best_previous_us": 646.1269378662109,
+      "tiled_us": 263.5327974955241,
+      "adaptive_us": 652.8128306070963
+    }
+  ]
+}

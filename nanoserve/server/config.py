@@ -17,7 +17,7 @@ class ServerConfig:
 
     block_size: int = 16
 
-    max_running_requests: int = 8
+    max_running_requests: int = 32
 
     max_batched_tokens: int = 256
 
@@ -31,8 +31,8 @@ class ServerConfig:
 
     max_output_tokens: int = 1024
 
-    # Reduced timeout for debugging.
-    request_timeout_seconds: float = 30.0
+    # Allow longer generations during scaling experiments.
+    request_timeout_seconds: float = 180.0
 
     # Enable automatic prefix reuse across requests.
     enable_prefix_cache: bool = True

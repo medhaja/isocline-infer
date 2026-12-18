@@ -250,18 +250,22 @@ class PrefixCache:
 
         try:
 
-            # Copy valid K/V data for every layer.
-            self.cache.keys[
-                :, new_block, :valid
-            ].copy_(
-                self.cache.keys[:, old_block, :valid]
-            )
+            # NANOSERVE_INT8_KV_M3B: copy scales along with quantized K/V.
+            if getattr(self.cache, "kv_format", None) in ("int8", "packed_kv"):
+                self.cache.copy_valid_prefix(old_block, new_block, valid)
+            else:
+                # Copy valid K/V data for every layer.
+                self.cache.keys[
+                    :, new_block, :valid
+                ].copy_(
+                    self.cache.keys[:, old_block, :valid]
+                )
 
-            self.cache.values[
-                :, new_block, :valid
-            ].copy_(
-                self.cache.values[:, old_block, :valid]
-            )
+                self.cache.values[
+                    :, new_block, :valid
+                ].copy_(
+                    self.cache.values[:, old_block, :valid]
+                )
 
         except Exception:
 

@@ -1,0 +1,9 @@
+[
+  {
+    "path": "nanoserve/memory/int8_paged_cache.py",
+    "old": "    if mode in (\"k8g16_v4s8\", \"k8g16_v4s4\", \"k8g16_v4a16\", \"k8g16_v4a8\",",
+    "new": "    if mode==\"k8g8_v4a16\":\n        backend=os.environ.get(\"NANOSERVE_MIXED_KV_DECODE\",\"reference\")\n        if backend in (\"native\",\"dense\"):\n            from nanoserve.memory.mixed_kv_native_cache import NativeMixedKVCache\n            return NativeMixedKVCache(config,num_blocks,block_size,device,dtype,decode_backend=backend)\n        if backend!=\"reference\":\n            raise ValueError(f\"Unsupported NANOSERVE_MIXED_KV_DECODE: {backend!r}\")\n    if mode in (\"k8g16_v4s8\", \"k8g16_v4s4\", \"k8g16_v4a16\", \"k8g16_v4a8\",",
+    "before_sha256": "5da438904257bb6adbc1cfc29bf7b2cce1eac6a74c458a42a154ed7208740963",
+    "after_sha256": "3a4c7c8710f1a5d6270b04a63b0ff94090e67377775b65b816daefa5a254b276"
+  }
+]

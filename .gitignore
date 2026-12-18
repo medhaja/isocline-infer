@@ -34,3 +34,9 @@ profiler_traces/
 # Build artifacts
 build/
 dist/
+*.log
+*.csv
+*.png
+.json
+kt_videos/
+*.vsix

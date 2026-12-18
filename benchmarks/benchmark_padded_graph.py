@@ -76,7 +76,14 @@ async def run(args):
                 values = [r[col] for r in good]
                 print(f'{name}: p50={statistics.median(values):.3f}s p95={percentile(values,.95):.3f}s')
         kv = after['scheduler']['kv']; prefix = after['scheduler']['prefix']
-        graph = kv['decode_graphs']; old = before['scheduler']['kv']['decode_graphs']
+        graph = kv.get("decode_graphs")
+        old = before.get("scheduler", {}).get("kv", {}).get("decode_graphs")
+
+        if graph is None or old is None:
+            print("\nWARNING: decode_graphs metrics unavailable.")
+            print(f"Current KV metric keys: {list(kv.keys())}")
+            print("Skipping CUDA Graph statistics.")
+            return
         delta = {k:graph.get(k,0)-old.get(k,0) for k in ('captures','replays','fallbacks','padded_replays','real_rows','padding_rows')}
         print('Graph delta:',json.dumps(delta))
         total = delta['replays']+delta['fallbacks']

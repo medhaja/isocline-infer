@@ -38,6 +38,7 @@ class BatchedModelExecutor(PrefixModelExecutor):
             and self.device.type == "cuda"
             else None
         )
+        self.graph_greedy = os.environ.get("NANOSERVE_GRAPH_GREEDY", "0") == "1"
         self.profile = os.environ.get("NANOSERVE_PROFILE", "0") == "1"
 
     def memory_stats(self):
@@ -147,7 +148,8 @@ class BatchedModelExecutor(PrefixModelExecutor):
         )
 
     @torch.inference_mode()
-    def execute_batch(self, items):
+    def execute_batch(self, items, *, greedy=False):
+        """Return one logits row per item, or one token ID per item in greedy mode."""
 
         if self.failed:
             raise RuntimeError("Executor is invalidated")
@@ -217,11 +219,13 @@ class BatchedModelExecutor(PrefixModelExecutor):
             build_done = time.perf_counter() if profile else 0.0
 
             logits = (
-                self.decode_graphs.try_forward(batch)
+                self.decode_graphs.try_forward(batch, greedy=greedy)
                 if self.decode_graphs is not None else None
             )
             if logits is None:
                 logits = self.model.forward_batch(batch, self.cache)
+                if greedy:
+                    logits = logits.argmax(dim=-1)
 
             forward_done = time.perf_counter() if profile else 0.0
 

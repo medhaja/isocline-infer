@@ -21,7 +21,9 @@ class PagedModelExecutor:
 
         self.device = param.device
 
-        self.cache = PagedKVCache(
+        # NANOSERVE_INT8_KV_M3B
+        from nanoserve.memory.int8_paged_cache import create_paged_cache
+        self.cache = create_paged_cache(
 
             config=model.config,
 

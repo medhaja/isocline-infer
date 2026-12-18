@@ -1,0 +1,177 @@
+"""Opt-in, loopback-only NanoServe V2 serving profiles (Windows RTX 3060 6 GB)."""
+import argparse
+import asyncio
+import json
+import os
+from pathlib import Path
+import sys
+
+# Size, weight mode, KV type, attention policy, graph context, running cap.
+PROFILES = {
+    "small-fp16": ("0.5b", "fp16", "fp16", "legacy", 512, 32),
+    "small-int8": ("0.5b", "int8", "fp16", "legacy", 512, 32),
+    "small-int4": ("0.5b", "int4", "fp16", "legacy", 512, 32),
+    "small-mixed-kv": ("0.5b", "int4", "k8g8_v4a16", "legacy", 512, 32),
+    "small-gptq": ("0.5b", "checkpoint", "fp16", "legacy", 512, 32),
+    # Conservative serial admission: M9 1.5B long C4 token drift.
+    "medium-int4": ("1.5b", "int4_stream", "fp16", "fp32", 512, 1),
+    "large-int4": ("3b", "int4_stream", "fp16", "legacy", 2048, 4),
+}
+GEOMETRY = {"0.5b": (24, 896, 14, 2, 64),
+            "1.5b": (28, 1536, 12, 2, 128),
+            "3b": (36, 2048, 16, 2, 128)}
+
+
+def validate_geometry(config, size):
+    hidden, heads = config["hidden_size"], config["num_attention_heads"]
+    if heads <= 0 or hidden % heads:
+        raise ValueError("Invalid model head geometry")
+    actual = (config["num_hidden_layers"], hidden, heads,
+              config["num_key_value_heads"], hidden // heads)
+    if actual != GEOMETRY[size] or config.get("model_type") != "qwen2":
+        raise ValueError(f"Expected Qwen2.5 {size} geometry {GEOMETRY[size]}; got {actual}")
+    if size == "0.5b" and config["intermediate_size"] != 4864:
+        raise ValueError("Unexpected 0.5B intermediate size")
+
+
+def read_json(path):
+    return json.loads(Path(path).read_text(encoding="utf-8-sig"))
+
+
+def plan(profile, model_path=None, dispatch="int4_dispatch_sm86_g64.json",
+         checkpoint="checkpoints/nanoserve_v9/gptq_block", port=8000):
+    size, weight, kv, precision, context, concurrency = PROFILES[profile]
+    small = size == "0.5b"
+    model = Path(model_path or ("models/qwen-" + size)).resolve()
+    if not 1 <= port <= 65535:
+        raise ValueError("Port must be 1..65535")
+    validate_geometry(read_json(model / "config.json"), size)
+    env = dict(
+        NANOSERVE_WEIGHT_QUANTIZATION=weight,
+        NANOSERVE_INT4_GROUP_SIZE="64",
+        NANOSERVE_INT4_BACKEND="adaptive" if weight in ("int4","int4_stream","checkpoint") else "reference",
+        NANOSERVE_INT8_BACKEND="adaptive" if weight in ("int8","checkpoint") else "reference",
+        NANOSERVE_KV_CACHE_DTYPE=kv,
+        NANOSERVE_MIXED_KV_DECODE="native" if kv != "fp16" else "reference",
+        NANOSERVE_INT8_KV_DECODE="native",
+        NANOSERVE_ATTENTION_PRECISION=precision,
+        NANOSERVE_PREFILL_ATTENTION="reference",
+        NANOSERVE_BATCHED_GRAPH="1", NANOSERVE_PADDED_GRAPH="1",
+        NANOSERVE_GRAPH_GREEDY="1", NANOSERVE_REUSE_GRAPH_METADATA="1",
+        NANOSERVE_VECTORIZED_DECODE="1",
+        NANOSERVE_MAX_CONTEXT_PADDING_RATIO="3" if small else "2.0",
+        NANOSERVE_MAX_DECODE_GRAPHS="12" if small else ("16" if size=="1.5b" else "8"),
+        NANOSERVE_GRAPH_MAX_CONTEXT=str(context), NANOSERVE_LONG_GRAPH_MAX_BATCH="4",
+        NANOSERVE_NATIVE_PAGED_ATTENTION="0", NANOSERVE_NATIVE_PAGED_ATTENTION_D128="0",
+        NANOSERVE_NATIVE_RMSNORM=str(int(small)),
+        NANOSERVE_FUSED_RESIDUAL_RMSNORM=str(int(small)),
+        NANOSERVE_FUSED_SWIGLU=str(int(small)),
+        NANOSERVE_GRAPH_PROFILE="0", NANOSERVE_PROFILE="0", NANOSERVE_DEBUG="0",
+    )
+    if weight in ("int4","int4_stream","checkpoint"):
+        dispatch = Path(dispatch).resolve()
+        d = read_json(dispatch)
+        if (d.get("schema"),d.get("group_size"),d.get("sm_count"),d.get("gpu")) != (
+                1,64,30,"NVIDIA GeForce RTX 3060 Laptop GPU") or not d.get("entries"):
+            raise ValueError("Expected validated RTX 3060 Laptop G64 adaptive dispatch profile")
+        env["NANOSERVE_INT4_DISPATCH_PROFILE"] = str(dispatch)
+    if weight == "int4_stream":
+        env["NANOSERVE_INT4_LOAD_ROWS"]="512"
+    if weight == "checkpoint":
+        checkpoint = Path(checkpoint).resolve()
+        manifest = read_json(checkpoint / "nanoserve_checkpoint.json")
+        if (manifest.get("format"),manifest.get("mode"),manifest.get("group_size")) != (
+                "nanoserve-packed-v1","gptq_block",64):
+            raise ValueError("Expected V9 NanoServe GPTQ-style G64 packed checkpoint")
+        if not (checkpoint / "nanoserve.safetensors").is_file():
+            raise ValueError("Missing packed checkpoint tensor file")
+        env["NANOSERVE_QUANTIZED_CHECKPOINT"] = str(checkpoint)
+    # Four 1,400-prompt + 64-output rows fit the 6,144 token large pool.
+    # The 1.5B profile admits one running request, not all concurrent long prompts.
+    config = dict(model_path=str(model),model_name="qwen2.5-"+size,host="127.0.0.1",port=port,
+                  num_blocks=1024 if small else 384,block_size=16,max_running_requests=concurrency,
+                  max_batched_tokens=256,prefill_chunk_size=128,max_pending_requests=64,
+                  max_stream_buffer=64,max_prompt_tokens=4096 if small else (2048 if size=="1.5b" else 1400),
+                  max_output_tokens=1024 if small else 64,request_timeout_seconds=180.,
+                  enable_prefix_cache=small)
+    return dict(profile=profile,model_size=size,config=config,environment=env)
+
+
+def clean_environment(base, overrides):
+    return {**{k:v for k,v in base.items() if not k.upper().startswith("NANOSERVE_")
+               and k.upper()!="CUDA_LAUNCH_BLOCKING"}, **overrides}
+
+
+def serve(p):
+    e = clean_environment(os.environ,p["environment"])
+    os.environ.clear()
+    os.environ.update(e)
+    # All NanoServe and CUDA imports are intentionally after configuration.
+    import torch
+    import uvicorn
+    from nanoserve.server.config import ServerConfig
+    from nanoserve.server.app import create_app
+    from nanoserve.server.worker import InferenceWorker
+    from nanoserve.models.int4_native_model import NativeInt4Linear
+    from nanoserve.models.quantization import Int8Linear
+    from nanoserve.memory.paged_cache import PagedKVCache
+    from nanoserve.memory.mixed_kv_native_cache import NativeMixedKVCache
+
+    if not torch.cuda.is_available():
+        raise RuntimeError("CUDA GPU required")
+    if (torch.cuda.get_device_name(0)!="NVIDIA GeForce RTX 3060 Laptop GPU"
+        or torch.cuda.get_device_capability(0)!=(8,6)):
+        raise RuntimeError("These release profiles are validated only on RTX 3060 Laptop GPU")
+    torch.set_num_threads(1)
+    torch.set_num_interop_threads(1)
+    torch.backends.cuda.matmul.allow_tf32=False
+    if sys.platform=="win32":
+        asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
+    size, weight, kv, *_ = PROFILES[p["profile"]]
+
+    class ProfileWorker(InferenceWorker):
+        def _initialize(self):
+            super()._initialize()
+            modules=list(self.model.modules())
+            expected=7*GEOMETRY[size][0]
+            n4=sum(isinstance(m,NativeInt4Linear) for m in modules)
+            i8=[m for m in modules if isinstance(m,Int8Linear)]
+            if weight in ("int4","int4_stream","checkpoint") and n4!=expected:
+                raise RuntimeError(f"Expected {expected} native INT4 projections, found {n4}")
+            if weight=="int8" and (len(i8)!=expected or any(m.int8_backend!="adaptive" for m in i8)):
+                raise RuntimeError("Adaptive INT8 projections not activated")
+            if weight=="fp16" and (n4 or i8):
+                raise RuntimeError("Unexpected quantized modules in FP16")
+            cache=self.executor.cache
+            if kv=="k8g8_v4a16":
+                if not isinstance(cache,NativeMixedKVCache) or cache.decode_backend!="native":
+                    raise RuntimeError("Native mixed KV not activated")
+            elif type(cache) is not PagedKVCache:
+                raise RuntimeError("Expected ordinary FP16 paged cache")
+            print(f"V2 profile ready: {p['profile']}; INT4={n4}; INT8={len(i8)}; KV={kv}",flush=True)
+
+    cfg=ServerConfig(**p["config"])
+    uvicorn.run(create_app(cfg,worker_factory=ProfileWorker),host=cfg.host,port=cfg.port,
+                loop="asyncio",workers=1,access_log=False)
+
+
+def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--profile",choices=PROFILES,default="small-fp16")
+    parser.add_argument("--model-path")
+    parser.add_argument("--dispatch",default="int4_dispatch_sm86_g64.json")
+    parser.add_argument("--checkpoint",default="checkpoints/nanoserve_v9/gptq_block")
+    parser.add_argument("--port",type=int,default=8000)
+    parser.add_argument("--dry-run",action="store_true",help="Validate local assets and print settings without CUDA")
+    a=parser.parse_args()
+    try:
+        p=plan(a.profile,a.model_path,a.dispatch,a.checkpoint,a.port)
+    except (OSError,ValueError,KeyError,TypeError) as exc:
+        parser.error(str(exc))
+    print(json.dumps(p,indent=2),flush=True)
+    if not a.dry_run:
+        serve(p)
+
+
+if __name__=="__main__":
+    main()

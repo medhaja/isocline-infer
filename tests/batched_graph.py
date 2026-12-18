@@ -1,0 +1,326 @@
+"""Experimental, bucketed CUDA graphs over the shared paged KV pool.
+
+Only all-single-token batches with existing history are eligible. Allocation,
+copy-on-write, scheduling, sampling and commit remain outside the graph.
+"""
+import os
+import math
+import time
+from collections import Counter
+from dataclasses import dataclass
+
+import torch
+
+from nanoserve.engine.batch import PackedBatch
+
+
+BATCH_SIZES = (1, 2, 4, 8, 16, 32)
+CONTEXT_BUCKETS = (64, 128, 256, 512)
+
+
+def parse_context_padding_ratio(value):
+    """Accept finite ratios >= 1, or positive infinity to disable the guard."""
+    ratio = float(value)
+    if math.isnan(ratio) or ratio < 1:
+        raise ValueError("NANOSERVE_MAX_CONTEXT_PADDING_RATIO must be >= 1 or inf")
+    return ratio
+
+
+def classify_graph(batch, padded=False, max_context_padding_ratio=2.0):
+    """Return (key, reason); reasons are mutually exclusive."""
+    n = len(batch.segments)
+    if n == 0:
+        return None, "empty_batch"
+    if n != batch.num_tokens:
+        return None, "prefill_or_mixed"
+    lengths = []
+    for i, segment in enumerate(batch.segments):
+        if segment.query_length != 1 or segment.past_length <= 0:
+            return None, "prefill_or_mixed"
+        if segment.start != i or segment.read_slots.numel() != segment.past_length + 1:
+            return None, "invalid_metadata"
+        lengths.append(segment.past_length + 1)
+    size = next((b for b in BATCH_SIZES if b >= n), None) if padded else (n if n in BATCH_SIZES else None)
+    if size is None:
+        return None, "unsupported_batch_size"
+    width = next((w for w in CONTEXT_BUCKETS if w >= max(lengths)), None)
+    if width is None:
+        return None, "unsupported_context_length"
+    if n * width > max_context_padding_ratio * sum(lengths) and width > 64:
+        return None, "context_padding_limit"
+    return (size, width), None
+
+
+def graph_key(batch, padded=False, max_context_padding_ratio=2.0):
+    return classify_graph(batch, padded, max_context_padding_ratio)[0]
+
+
+def prepare_slots(batch, width):
+    """Pad using a valid historical slot, never an uninitialized cache slot."""
+    rows = []
+    lengths = []
+    for segment in batch.segments:
+        slots = segment.read_slots
+        length = slots.numel()
+        if not 0 < length <= width:
+            raise ValueError("Invalid graph context length")
+        rows.append(torch.cat((slots, slots[:1].expand(width - length))))
+        lengths.append(length)
+    padded = torch.stack(rows)
+    valid = torch.arange(width, device=padded.device)[None, :] < torch.tensor(
+        lengths, device=padded.device, dtype=torch.long
+    )[:, None]
+    return padded.reshape(-1), valid
+
+
+def prepare_padded_batch(batch, size, width, scratch):
+    """Build a fixed-shape graph input, without changing real request metadata."""
+    n = batch.num_tokens
+    slots, valid = prepare_slots(batch, width)
+    if size == n:
+        return batch, slots, valid
+    extra = size - n
+    if extra < 0 or scratch is None or scratch.numel() < extra:
+        raise ValueError("Insufficient graph scratch slots")
+    dummy = scratch[:extra]
+    # Each dummy row writes a distinct slot at every layer before gathering it.
+    # A single valid position avoids all-masked softmax and NaNs.
+    dummy_reads = dummy[:, None].expand(extra, width).reshape(-1)
+    dummy_valid = torch.arange(width, device=dummy.device)[None, :] == 0
+    padded = PackedBatch(
+        input_ids=torch.cat((batch.input_ids, batch.input_ids.new_zeros((1, extra))), dim=1),
+        positions=torch.cat((batch.positions, batch.positions.new_zeros(extra))),
+        write_slots=torch.cat((batch.write_slots, dummy)),
+        last_indices=torch.arange(size, device=dummy.device, dtype=torch.long),
+        segments=[],
+    )
+    return padded, torch.cat((slots, dummy_reads)), torch.cat((valid, dummy_valid.expand(extra, width)))
+
+
+@dataclass
+class GraphEntry:
+    batch: PackedBatch
+    slots: torch.Tensor
+    valid: torch.Tensor
+    graph: object = None
+    logits: torch.Tensor = None
+    columns: torch.Tensor = None
+    row_indices: torch.Tensor = None
+
+
+@torch.inference_mode()
+def update_static_metadata(entry, batch, scratch):
+    """Refresh a captured entry in place, on the replay stream.
+
+    Each real row gets its own historical slots and masked suffix. Each dummy
+    row gets a distinct scratch write slot and exactly one valid read position.
+    No device-to-host reads or changes to captured tensor addresses are needed.
+    """
+    n = batch.num_tokens
+    size = entry.batch.num_tokens
+    width = entry.valid.shape[1]
+    extra = size - n
+    if n <= 0 or extra < 0 or len(batch.segments) != n:
+        raise ValueError("Invalid static metadata batch")
+    if extra and (scratch is None or scratch.numel() < extra):
+        raise ValueError("Insufficient graph scratch slots")
+    lengths = [segment.read_slots.numel() for segment in batch.segments]
+    if any(not 0 < length <= width for length in lengths):
+        raise ValueError("Invalid graph context length")
+    static = entry.batch
+    static.input_ids[:, :n].copy_(batch.input_ids)
+    static.positions[:n].copy_(batch.positions)
+    static.write_slots[:n].copy_(batch.write_slots)
+    # Pure decode has one output row per input row. Padded last_indices were
+    # initialized to arange(size); exact batches use the incoming indices.
+    if not extra:
+        static.last_indices.copy_(batch.last_indices)
+    else:
+        static.input_ids[:, n:].zero_()
+        static.positions[n:].zero_()
+        static.write_slots[n:].copy_(scratch[:extra])
+        # Real indices are arange(n) for scheduler-created pure decode batches.
+        # Refresh all indices in case the preceding replay was exact-size.
+        static.last_indices.copy_(entry.row_indices)
+    rows = entry.slots.view(size, width)
+    for i, (segment, length) in enumerate(zip(batch.segments, lengths)):
+        slots = segment.read_slots
+        rows[i, :length].copy_(slots)
+        if length < width:
+            rows[i, length:].copy_(slots[:1].expand(width - length))
+    if extra:
+        rows[n:].copy_(scratch[:extra, None].expand(extra, width))
+    # One small lengths transfer and a broadcast comparison, writing directly
+    # into the graph-owned mask. Cached columns have fixed addresses too.
+    lengths.extend([1] * extra)
+    lens = torch.tensor(lengths, device=rows.device, dtype=torch.long)
+    torch.lt(entry.columns[None, :], lens[:, None], out=entry.valid)
+
+
+class BatchedDecodeGraphs:
+    def __init__(self, model, cache, device):
+        self.model = model
+        self.cache = cache
+        self.device = device
+        self.entries = {}
+        self.max_context_padding_ratio = parse_context_padding_ratio(
+            os.environ.get("NANOSERVE_MAX_CONTEXT_PADDING_RATIO", "2.0")
+        )
+        self.max_graphs = max(0, int(os.environ.get("NANOSERVE_MAX_DECODE_GRAPHS", "6")))
+        self.captures = 0
+        self.replays = 0
+        self.fallbacks = 0
+        self.capture_ms = 0.0
+        self.padded = os.environ.get("NANOSERVE_PADDED_GRAPH", "0") == "1"
+        self.scratch = cache.reserve_graph_scratch(max(BATCH_SIZES)) if self.padded else None
+        self.reuse_metadata = os.environ.get("NANOSERVE_REUSE_GRAPH_METADATA", "0") == "1"
+        self.metadata_reuse_updates = 0
+        self.padded_replays = 0
+        self.real_rows = 0
+        self.padding_rows = 0
+        self.fallback_reasons = Counter()
+        self.replays_by_key = Counter()
+        self.registry_misses = Counter()
+        self.profile = os.environ.get("NANOSERVE_GRAPH_PROFILE", "0") == "1"
+        self.timing_ms = Counter()
+        self.memory_at_init = self._memory_stats()
+        self.capture_memory = {}
+
+    def _memory_stats(self):
+        if torch.device(self.device).type != "cuda" or not torch.cuda.is_available():
+            return None
+        return {name: fn(self.device) / 1024**2 for name, fn in (
+            ("allocated_mib", torch.cuda.memory_allocated),
+            ("reserved_mib", torch.cuda.memory_reserved),
+            ("peak_allocated_mib", torch.cuda.max_memory_allocated),
+            ("peak_reserved_mib", torch.cuda.max_memory_reserved),
+        )}
+
+    def _fallback(self, reason):
+        self.fallbacks += 1
+        self.fallback_reasons[reason] += 1
+        return None
+
+    def stats(self):
+        return {
+            "captures": self.captures,
+            "metadata_reuse_enabled": self.reuse_metadata,
+            "metadata_reuse_updates": self.metadata_reuse_updates,
+            "max_context_padding_ratio": (self.max_context_padding_ratio
+                if math.isfinite(self.max_context_padding_ratio) else "inf"),
+            "registry_capacity": self.max_graphs,
+            "registry_size": len(self.entries),
+            "fallback_reasons": dict(self.fallback_reasons),
+            "replays_by_key": dict(self.replays_by_key),
+            "registry_misses_by_key": dict(self.registry_misses),
+            "profile_enabled": self.profile,
+            "host_timing_ms": dict(self.timing_ms),
+            "memory_at_init": self.memory_at_init,
+            "memory_current": self._memory_stats(),
+            "capture_memory": dict(self.capture_memory),
+            "padded_enabled": self.padded,
+            "padded_replays": self.padded_replays,
+            "real_rows": self.real_rows,
+            "padding_rows": self.padding_rows,
+            "scratch_slots": self.cache.graph_scratch_slots,
+            "scratch_memory_mib": self.cache.graph_scratch_slots * self.cache.bytes_per_token / 1024**2,
+            "replays": self.replays,
+            "fallbacks": self.fallbacks,
+            "capture_ms": self.capture_ms,
+            "keys": [f"{n}x{w}" for n, w in self.entries],
+        }
+
+    def _new_entry(self, batch, slots, valid):
+        # All static tensors have stable addresses for the life of the graph.
+        static = PackedBatch(
+            input_ids=batch.input_ids.clone(),
+            positions=batch.positions.clone(),
+            write_slots=batch.write_slots.clone(),
+            last_indices=batch.last_indices.clone(),
+            segments=[],  # Explicit decode metadata bypasses segment iteration.
+        )
+        entry = GraphEntry(static, slots.clone(), valid.clone())
+        if self.reuse_metadata:
+            entry.columns = torch.arange(valid.shape[1], device=slots.device, dtype=torch.long)
+            entry.row_indices = torch.arange(valid.shape[0], device=slots.device, dtype=torch.long)
+        return entry
+
+    def _forward(self, entry):
+        return self.model.forward_batch(
+            entry.batch, self.cache, decode_metadata=(entry.slots, entry.valid)
+        )
+
+    def _capture(self, entry):
+        # Warmup writes only the already reserved, private append slots of this
+        # batch. No logical lengths are committed until the executor returns.
+        start = time.perf_counter()
+        current = torch.cuda.current_stream(self.device)
+        stream = torch.cuda.Stream(device=self.device)
+        stream.wait_stream(current)
+        with torch.cuda.stream(stream):
+            for _ in range(2):
+                self._forward(entry)
+        current.wait_stream(stream)
+        torch.cuda.synchronize(self.device)
+        entry.graph = torch.cuda.CUDAGraph()
+        with torch.cuda.graph(entry.graph, stream=stream):
+            entry.logits = self._forward(entry)
+        torch.cuda.synchronize(self.device)
+        self.capture_ms += (time.perf_counter() - start) * 1000
+        self.captures += 1
+
+    @torch.inference_mode()
+    def try_forward(self, batch):
+        start = time.perf_counter() if self.profile else 0.0
+        key, reason = classify_graph(batch, padded=self.padded,
+                                     max_context_padding_ratio=self.max_context_padding_ratio)
+        if key is None:
+            return self._fallback(reason)
+        label = f"{key[0]}x{key[1]}"
+        if key not in self.entries and len(self.entries) >= self.max_graphs:
+            self.registry_misses[label] += 1
+            return self._fallback("registry_full")
+        real_count = batch.num_tokens
+        entry = self.entries.get(key)
+        reused = self.reuse_metadata and entry is not None
+        if reused:
+            update_static_metadata(entry, batch, self.scratch)
+            self.metadata_reuse_updates += 1
+        else:
+            batch, slots, valid = prepare_padded_batch(batch, key[0], key[1], self.scratch)
+        if self.profile:
+            self.timing_ms["metadata"] += (time.perf_counter() - start) * 1000
+        if entry is None:
+            before = self._memory_stats()
+            entry = self._new_entry(batch, slots, valid)
+            # Capture failures propagate: do not silently continue after a CUDA
+            # error. Existing executor rollback and synchronization handle it.
+            self._capture(entry)
+            self.entries[key] = entry
+            self.capture_memory[label] = {"before": before, "after": self._memory_stats()}
+            print(f"DECODE GRAPH CAPTURE | Batch={key[0]} | Width={key[1]}", flush=True)
+        elif not reused:
+            copy_start = time.perf_counter() if self.profile else 0.0
+            entry.batch.input_ids.copy_(batch.input_ids)
+            entry.batch.positions.copy_(batch.positions)
+            entry.batch.write_slots.copy_(batch.write_slots)
+            entry.batch.last_indices.copy_(batch.last_indices)
+            entry.slots.copy_(slots)
+            entry.valid.copy_(valid)
+            if self.profile:
+                self.timing_ms["static_copy"] += (time.perf_counter() - copy_start) * 1000
+        replay_start = time.perf_counter() if self.profile else 0.0
+        entry.graph.replay()
+        if self.profile:
+            self.timing_ms["replay_submit"] += (time.perf_counter() - replay_start) * 1000
+        self.replays_by_key[label] += 1
+        self.replays += 1
+        self.real_rows += real_count
+        self.padding_rows += key[0] - real_count
+        self.padded_replays += int(key[0] != real_count)
+        # Preserve the eager API: later replays cannot overwrite returned logits.
+        clone_start = time.perf_counter() if self.profile else 0.0
+        result = entry.logits[:real_count].clone()
+        if self.profile:
+            self.timing_ms["output_clone_submit"] += (time.perf_counter() - clone_start) * 1000
+        return result

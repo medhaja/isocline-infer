@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "command": [
+    "python",
+    "-m",
+    "pytest",
+    "tests",
+    "-q",
+    "-ra",
+    "--junitxml=v2_m9_regression.xml"
+  ],
+  "returncode": 0,
+  "seconds": 239.35402879997855,
+  "all_tests_passed": true,
+  "junit": {
+    "tests": 2575,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0,
+    "passed_junit": 2575,
+    "skip_details": []
+  },
+  "notes": "JUnit totals may count subtests differently from pytest console."
+}

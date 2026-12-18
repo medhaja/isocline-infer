@@ -1,0 +1,125 @@
+[
+  {
+    "stage": "roundtrip",
+    "mode": "activation_weighted",
+    "path": "checkpoints/nanoserve_v9/activation_weighted",
+    "checkpoint_mib": 451.79454803466797,
+    "tensor_count": 458,
+    "projection_counts": {
+      "fp16": 0,
+      "int8": 0,
+      "int4": 168
+    },
+    "exact_reference_tensors": 459,
+    "exact_native_tensors": 459,
+    "exact_reference_logits": true,
+    "reference_parity": {
+      "max_relative_rmse": 0.0,
+      "min_logit_cosine": 0.9999845027923584,
+      "top1_matches": 263,
+      "positions": 263
+    },
+    "native_parity": {
+      "max_relative_rmse": 0.0032878322526812553,
+      "min_logit_cosine": 0.9999668598175049,
+      "top1_matches": 261,
+      "positions": 263
+    },
+    "conversion_seconds": 6.381285900017247,
+    "save_seconds": 3.9103096000035293,
+    "reference_direct_load": {
+      "seconds": 3.107664700015448,
+      "persistent_mib": 452.119140625,
+      "load_peak_mib": 452.119140625
+    },
+    "native_direct_load": {
+      "seconds": 5.195918100012932,
+      "persistent_mib": 452.119140625,
+      "load_peak_mib": 452.119140625
+    },
+    "sha256": "c814c382dd0a003979708b6cfd87e3fc77a952d48e1d68b27d689c83df2dd305",
+    "standalone_tokenizer": true
+  },
+  {
+    "stage": "roundtrip",
+    "mode": "gptq_block",
+    "path": "checkpoints/nanoserve_v9/gptq_block",
+    "checkpoint_mib": 451.79454803466797,
+    "tensor_count": 458,
+    "projection_counts": {
+      "fp16": 0,
+      "int8": 0,
+      "int4": 168
+    },
+    "exact_reference_tensors": 459,
+    "exact_native_tensors": 459,
+    "exact_reference_logits": true,
+    "reference_parity": {
+      "max_relative_rmse": 0.0,
+      "min_logit_cosine": 0.9999830722808838,
+      "top1_matches": 263,
+      "positions": 263
+    },
+    "native_parity": {
+      "max_relative_rmse": 0.006151908077299595,
+      "min_logit_cosine": 0.9998655915260315,
+      "top1_matches": 263,
+      "positions": 263
+    },
+    "conversion_seconds": 37.99576230003731,
+    "save_seconds": 3.6935222999891266,
+    "reference_direct_load": {
+      "seconds": 2.7874806000036187,
+      "persistent_mib": 452.119140625,
+      "load_peak_mib": 452.119140625
+    },
+    "native_direct_load": {
+      "seconds": 3.2288261000066996,
+      "persistent_mib": 452.119140625,
+      "load_peak_mib": 452.119140625
+    },
+    "sha256": "925b5084de617f095b1b4b253aa389a9136cea3c2224e2446726fb52ec12983a",
+    "standalone_tokenizer": true
+  },
+  {
+    "stage": "roundtrip",
+    "mode": "quality550",
+    "path": "checkpoints/nanoserve_v9/quality550",
+    "checkpoint_mib": 547.7234115600586,
+    "tensor_count": 458,
+    "projection_counts": {
+      "fp16": 0,
+      "int8": 72,
+      "int4": 96
+    },
+    "exact_reference_tensors": 459,
+    "exact_native_tensors": 459,
+    "exact_reference_logits": true,
+    "reference_parity": {
+      "max_relative_rmse": 0.0,
+      "min_logit_cosine": 0.9999836087226868,
+      "top1_matches": 263,
+      "positions": 263
+    },
+    "native_parity": {
+      "max_relative_rmse": 0.0037968656979501247,
+      "min_logit_cosine": 0.9999553561210632,
+      "top1_matches": 261,
+      "positions": 263
+    },
+    "conversion_seconds": 0.6519959000288509,
+    "save_seconds": 4.682427899970207,
+    "reference_direct_load": {
+      "seconds": 3.3407524000504054,
+      "persistent_mib": 548.048828125,
+      "load_peak_mib": 548.048828125
+    },
+    "native_direct_load": {
+      "seconds": 4.004070600029081,
+      "persistent_mib": 548.048828125,
+      "load_peak_mib": 548.048828125
+    },
+    "sha256": "61e021247e1e085c199ae86e94e329229f304e528cca78ecba306b843ae09a06",
+    "standalone_tokenizer": true
+  }
+]

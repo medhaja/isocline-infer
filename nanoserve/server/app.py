@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import os
 import queue
 import time
 import uuid
@@ -38,6 +39,8 @@ from nanoserve.server.streaming import (
     sse
 )
 
+
+DEBUG_LOGGING = os.environ.get("NANOSERVE_DEBUG", "0") == "1"
 
 logger = logging.getLogger(__name__)
 
@@ -347,17 +350,19 @@ def create_app(config=None, worker_factory=InferenceWorker):
 
         # Admission happens before response headers
         # are sent, allowing a real HTTP 429.
-        print(
-            f"SUBMIT START | ID={request_id[-8:]}",
-            flush=True
-        )
+        if DEBUG_LOGGING:
+            print(
+                f"SUBMIT START | ID={request_id[-8:]}",
+                flush=True
+            )
 
         worker.submit(handle)
 
-        print(
-            f"SUBMIT END | ID={request_id[-8:]}",
-            flush=True
-        )
+        if DEBUG_LOGGING:
+            print(
+                f"SUBMIT END | ID={request_id[-8:]}",
+                flush=True
+            )
 
         headers = {
             "X-Request-ID": request_id
@@ -538,13 +543,14 @@ async def stream_completion(
 
                 token_id = handle.tokens.get_nowait()
 
-                print(
-                    f"CONSUMED | "
-                    f"ID={handle.request_id[-8:]} | "
-                    f"Token={token_id} | "
-                    f"Queue={handle.tokens.qsize()}",
-                    flush=True
-                )
+                if DEBUG_LOGGING:
+                    print(
+                        f"CONSUMED | "
+                        f"ID={handle.request_id[-8:]} | "
+                        f"Token={token_id} | "
+                        f"Queue={handle.tokens.qsize()}",
+                        flush=True
+                    )
 
             except queue.Empty:
 
@@ -567,17 +573,19 @@ async def stream_completion(
                     await handle.wait_for_stream_activity(remaining)
                 continue
 
-            print(
-                f"DECODE START | ID={handle.request_id[-8:]}",
-                flush=True
-            )
+            if DEBUG_LOGGING:
+                print(
+                    f"DECODE START | ID={handle.request_id[-8:]}",
+                    flush=True
+                )
 
             delta = decoder.push(token_id)
 
-            print(
-                f"DECODE END | ID={handle.request_id[-8:]}",
-                flush=True
-            )
+            if DEBUG_LOGGING:
+                print(
+                    f"DECODE END | ID={handle.request_id[-8:]}",
+                    flush=True
+                )
 
             if delta:
 

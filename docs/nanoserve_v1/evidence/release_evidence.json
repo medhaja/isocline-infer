@@ -1,0 +1,110 @@
+{
+  "release": "v1.0.0-candidate",
+  "validation_date_local": "2026-12-18",
+  "environment": {
+    "platform": "win32",
+    "python": "3.12.16",
+    "pytorch": "2.15.0+cu132",
+    "cuda_build": "13.2",
+    "gpu": "NVIDIA GeForce RTX 3060 Laptop GPU",
+    "gpu_vram_gb": 6,
+    "compute_capability": "8.6"
+  },
+  "model": "Qwen2.5-0.5B-Instruct",
+  "regression": {
+    "passed": 1775,
+    "subtests_passed": 24,
+    "seconds": 141.08,
+    "observed_summary": "1775 passed, 24 subtests passed in 141.08s (0:02:21)",
+    "failed": 0,
+    "skipped": 0
+  },
+  "serving_manifest": {
+    "server_config": {
+      "model_path": "models/qwen-0.5b",
+      "model_name": "qwen2.5-0.5b",
+      "host": "127.0.0.1",
+      "port": 8000,
+      "num_blocks": 1024,
+      "block_size": 16,
+      "max_running_requests": 32,
+      "max_batched_tokens": 256,
+      "prefill_chunk_size": 128,
+      "max_pending_requests": 64,
+      "max_stream_buffer": 64,
+      "max_prompt_tokens": 4096,
+      "max_output_tokens": 1024,
+      "request_timeout_seconds": 180.0,
+      "enable_prefix_cache": true
+    },
+    "common_env": {
+      "NANOSERVE_BATCHED_GRAPH": "1",
+      "NANOSERVE_PADDED_GRAPH": "1",
+      "NANOSERVE_GRAPH_GREEDY": "1",
+      "NANOSERVE_REUSE_GRAPH_METADATA": "1",
+      "NANOSERVE_MAX_CONTEXT_PADDING_RATIO": "3",
+      "NANOSERVE_MAX_DECODE_GRAPHS": "12",
+      "NANOSERVE_GRAPH_PROFILE": "0",
+      "NANOSERVE_PROFILE": "0",
+      "NANOSERVE_DEBUG": "0",
+      "NANOSERVE_VECTORIZED_DECODE": "1",
+      "NANOSERVE_NATIVE_RMSNORM": "1",
+      "NANOSERVE_FUSED_RESIDUAL_RMSNORM": "1",
+      "NANOSERVE_FUSED_SWIGLU": "1",
+      "NANOSERVE_NATIVE_PAGED_ATTENTION": "0",
+      "NANOSERVE_INT4_GROUP_SIZE": "64",
+      "PYTHONUTF8": "1",
+      "PYTHONIOENCODING": "utf-8"
+    },
+    "modes": [
+      "fp16",
+      "int8",
+      "int4",
+      "activation_weighted",
+      "gptq_block",
+      "quality550"
+    ],
+    "workloads": {
+      "historical": {
+        "requests": 64,
+        "concurrency": 32,
+        "interval": 0.12,
+        "seed": 42,
+        "expected_tokens": 6400
+      },
+      "fixed32": {
+        "requests": 128,
+        "concurrency": 32,
+        "interval": 0.06,
+        "cap": 32,
+        "expected_tokens": 4096
+      }
+    },
+    "threads": 1,
+    "repeats": 1
+  },
+  "serving_totals": {
+    "runs": 12,
+    "successful_requests": 1152,
+    "generated_tokens": 61775,
+    "fixed32_runs": 6,
+    "fixed32_requests": 768,
+    "fixed32_generated_tokens": 24576
+  },
+  "original_source_sha256": {
+    "release_v10_regression.log": "b434a85cd209e420b758034f2466b3ac3e7bf25cb8d7f6796f767472fb21b910",
+    "release_serving_v10.zip": "62594ddb9b828dc36247d1d261eb76c3bc807c237558e9cafcb97d2aa23b98de",
+    "int4_gptq_v8_quality.log": "9f862c9a5564a165f078f3472439e6a2e77918d73414466502d66d45914c8ca0",
+    "int4_gptq_v8_tests.log": "ba218cb08dde584cf9fb1e8e6cd85e0936104c279519f89960783e62a3835097",
+    "quantized_checkpoint_v9_benchmark.log": "c49cd6b33ab04e3fc920e204cf7918bce8209fb91b81a80b76b87bef5a4e3d56",
+    "quantized_checkpoint_v9_tests.log": "effe8ef68f57ae75e0d261eed9e3365ed674bd0874145e49860de88048e75d62"
+  },
+  "evidence_sha256": {
+    "checkpoint_roundtrips.json": "d59734b686e15d789a280466fe7859a4d1470596a739b1ec3e65f506e0ecfab4",
+    "fixed32_requests.json": "6c196d5e0ef9fb6a9dd5dd59ee08dfa36bc60d1200eece160aafb0968556fe1a",
+    "quality_results.json": "473efc047851c366028eb08f247b265fff97a8d0ce181ffc228b357f6a62a6ed",
+    "serving_results.csv": "d201e99b9aa3e2bd33a1ced18936f9589fb57901d2e498b08be5e26bb14b09f5",
+    "serving_results.json": "700165fdc1e614048e254c2e2a59efaa33e474bf10b92cb50264e02474e024a0",
+    "serving_summary.json": "4e627b01daca05f62c56100ee652f5e1e6b5fb8b675b406abeda4fb6dc54c168"
+  }
+}

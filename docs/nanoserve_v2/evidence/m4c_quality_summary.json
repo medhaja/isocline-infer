@@ -1,0 +1,135 @@
+{
+  "schema": 1,
+  "gpu": "NVIDIA GeForce RTX 3060 Laptop GPU",
+  "torch": "2.15.0+cu132",
+  "steps": 8,
+  "max_raw_rmse_gate": 0.12,
+  "top1_gate": 0.9,
+  "top5_gate": 0.95,
+  "original": [
+    {
+      "arm": "int8_g32",
+      "suite": "original",
+      "samples": 27,
+      "max_relative_logit_rmse": 0.10966899245977402,
+      "mean_relative_logit_rmse": 0.034198528742072756,
+      "max_centered_relative_rmse": 0.14360138773918152,
+      "max_kl": 0.04435601830482483,
+      "top1_agreement": 1.0,
+      "top5_inclusion": 1.0,
+      "graph_replays": 8,
+      "pool_bytes": 7077888,
+      "passes": true
+    },
+    {
+      "arm": "mixed_native",
+      "suite": "original",
+      "samples": 27,
+      "max_relative_logit_rmse": 0.07729344815015793,
+      "mean_relative_logit_rmse": 0.03466458894588329,
+      "max_centered_relative_rmse": 0.11141104996204376,
+      "max_kl": 0.0606938861310482,
+      "top1_agreement": 1.0,
+      "top5_inclusion": 1.0,
+      "graph_replays": 8,
+      "pool_bytes": 6291456,
+      "passes": true
+    },
+    {
+      "arm": "mixed_dense",
+      "suite": "original",
+      "samples": 27,
+      "max_relative_logit_rmse": 0.08412571996450424,
+      "mean_relative_logit_rmse": 0.03501622799645971,
+      "max_centered_relative_rmse": 0.11290787160396576,
+      "max_kl": 0.060421090573072433,
+      "top1_agreement": 1.0,
+      "top5_inclusion": 1.0,
+      "graph_replays": 8,
+      "pool_bytes": 6291456,
+      "passes": true
+    },
+    {
+      "arm": "mixed_reference",
+      "suite": "original",
+      "samples": 27,
+      "max_relative_logit_rmse": 0.08412571996450424,
+      "mean_relative_logit_rmse": 0.03501622799645971,
+      "max_centered_relative_rmse": 0.11290787160396576,
+      "max_kl": 0.060421090573072433,
+      "top1_agreement": 1.0,
+      "top5_inclusion": 1.0,
+      "graph_replays": 8,
+      "pool_bytes": 6291456,
+      "passes": true
+    }
+  ],
+  "holdout": [
+    {
+      "arm": "int8_g32",
+      "suite": "holdout",
+      "samples": 27,
+      "max_relative_logit_rmse": 0.06007370352745056,
+      "mean_relative_logit_rmse": 0.029149982043438487,
+      "max_centered_relative_rmse": 0.07566308975219727,
+      "max_kl": 0.01587486080825329,
+      "top1_agreement": 1.0,
+      "top5_inclusion": 1.0,
+      "graph_replays": 8,
+      "pool_bytes": 7077888,
+      "passes": true
+    },
+    {
+      "arm": "mixed_native",
+      "suite": "holdout",
+      "samples": 27,
+      "max_relative_logit_rmse": 0.06576640158891678,
+      "mean_relative_logit_rmse": 0.03554365507982395,
+      "max_centered_relative_rmse": 0.06395461410284042,
+      "max_kl": 0.014560005627572536,
+      "top1_agreement": 1.0,
+      "top5_inclusion": 1.0,
+      "graph_replays": 8,
+      "pool_bytes": 6291456,
+      "passes": true
+    },
+    {
+      "arm": "mixed_dense",
+      "suite": "holdout",
+      "samples": 27,
+      "max_relative_logit_rmse": 0.05905725434422493,
+      "mean_relative_logit_rmse": 0.03504043596762198,
+      "max_centered_relative_rmse": 0.06688462197780609,
+      "max_kl": 0.01403454877436161,
+      "top1_agreement": 1.0,
+      "top5_inclusion": 1.0,
+      "graph_replays": 8,
+      "pool_bytes": 6291456,
+      "passes": true
+    },
+    {
+      "arm": "mixed_reference",
+      "suite": "holdout",
+      "samples": 27,
+      "max_relative_logit_rmse": 0.055825334042310715,
+      "mean_relative_logit_rmse": 0.034419429660947236,
+      "max_centered_relative_rmse": 0.06252063065767288,
+      "max_kl": 0.014138485305011272,
+      "top1_agreement": 1.0,
+      "top5_inclusion": 1.0,
+      "graph_replays": 8,
+      "pool_bytes": 6291456,
+      "passes": true
+    }
+  ],
+  "original_passers": [
+    "mixed_native",
+    "mixed_dense"
+  ],
+  "selected": [
+    "mixed_native",
+    "mixed_dense"
+  ],
+  "mode": "k8g8_v4a16",
+  "note": "Two small smoke suites; no broad quality claim. FP16 weights in every arm."
+}

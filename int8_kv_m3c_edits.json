@@ -1,0 +1,9 @@
+[
+  {
+    "path": "nanoserve/memory/int8_paged_cache.py",
+    "before_sha256": "5fded7708ad352cbbb4056d403f313b922b80a1d96a8a88a8b61e8fecdf3794b",
+    "after_sha256": "8d685cb916bba4b5d15d6fd8f5ce6ec275e32f4712283a09a21293046970b383",
+    "old": "    raise ValueError(f\"Unsupported NANOSERVE_KV_CACHE_DTYPE: {mode!r}\")",
+    "new": "    if mode in (\"int8_g32\",\"int8_g16\"):\n        from nanoserve.memory.int8_group_paged_cache import GroupInt8PagedKVCache\n        return GroupInt8PagedKVCache(config,num_blocks,block_size,device,dtype,\n                                     group_size=int(mode[6:]))\n    raise ValueError(f\"Unsupported NANOSERVE_KV_CACHE_DTYPE: {mode!r}\")"
+  }
+]

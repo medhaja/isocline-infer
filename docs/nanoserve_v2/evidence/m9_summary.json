@@ -1,0 +1,3523 @@
+{
+  "schema": 1,
+  "section": "all",
+  "repeats": 2,
+  "regression": {
+    "schema": 1,
+    "command": [
+      "python",
+      "-m",
+      "pytest",
+      "tests",
+      "-q",
+      "-ra",
+      "--junitxml=v2_m9_regression.xml"
+    ],
+    "returncode": 0,
+    "seconds": 239.35402879997855,
+    "all_tests_passed": true,
+    "junit": {
+      "tests": 2575,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "passed_junit": 2575,
+      "skip_details": []
+    },
+    "notes": "JUnit totals may count subtests differently from pytest console."
+  },
+  "small_trials": [
+    {
+      "mode": "fp16",
+      "trial": 1,
+      "successful": 128,
+      "generated_tokens": 4096,
+      "expected_token_budget": 4096,
+      "full_token_budget": true,
+      "elapsed_s": 17.79672029998619,
+      "aggregate_tps": 230.15476621291722,
+      "graph_coverage_pct": 88.05970149253731,
+      "captures": 2,
+      "replays": 118,
+      "fallbacks": 16,
+      "padded_replays": 5,
+      "real_rows": 3736,
+      "padding_rows": 16,
+      "initial_allocated_mib": 1142.54150390625,
+      "current_allocated_mib": 1142.59326171875,
+      "peak_allocated_mib": 1334.541015625,
+      "peak_reserved_mib": 1406.0,
+      "prefix_hit_rate": 0.9921875,
+      "idle_invariants": true,
+      "short_requests": 0,
+      "finish_length": 128,
+      "finish_stop": 0,
+      "ttft_p50_s": 1.3995208999840543,
+      "ttft_p95_s": 1.7138344999984838,
+      "completion_p50_s": 4.204048799991142,
+      "completion_p95_s": 4.421191200031899,
+      "queue_p50_s": 3.446613099984825,
+      "queue_p95_s": 7.117225399997551,
+      "workload": "fixed32",
+      "startup_seconds": 18.043013799993787,
+      "profile": "fp16_weights_fp16_kv",
+      "weight": "fp16",
+      "kv": "fp16",
+      "kv_pool_mib": 192.0
+    },
+    {
+      "mode": "int8",
+      "trial": 1,
+      "successful": 128,
+      "generated_tokens": 4096,
+      "expected_token_budget": 4096,
+      "full_token_budget": true,
+      "elapsed_s": 19.42841639998369,
+      "aggregate_tps": 210.82521167311603,
+      "graph_coverage_pct": 88.05970149253731,
+      "captures": 2,
+      "replays": 118,
+      "fallbacks": 16,
+      "padded_replays": 5,
+      "real_rows": 3736,
+      "padding_rows": 16,
+      "initial_allocated_mib": 794.95166015625,
+      "current_allocated_mib": 795.00341796875,
+      "peak_allocated_mib": 998.0234375,
+      "peak_reserved_mib": 1518.0,
+      "prefix_hit_rate": 0.9921875,
+      "idle_invariants": true,
+      "short_requests": 0,
+      "finish_length": 128,
+      "finish_stop": 0,
+      "ttft_p50_s": 1.553036900004372,
+      "ttft_p95_s": 1.834869299957063,
+      "completion_p50_s": 4.668198750005104,
+      "completion_p95_s": 4.847386299981736,
+      "queue_p50_s": 4.09498035000288,
+      "queue_p95_s": 8.37504079999635,
+      "workload": "fixed32",
+      "startup_seconds": 19.0974159000325,
+      "profile": "int8_weights_fp16_kv",
+      "weight": "int8",
+      "kv": "fp16",
+      "kv_pool_mib": 192.0
+    },
+    {
+      "mode": "int4",
+      "trial": 1,
+      "successful": 128,
+      "generated_tokens": 4096,
+      "expected_token_budget": 4096,
+      "full_token_budget": true,
+      "elapsed_s": 18.578577500011306,
+      "aggregate_tps": 220.46897831642426,
+      "graph_coverage_pct": 88.05970149253731,
+      "captures": 2,
+      "replays": 118,
+      "fallbacks": 16,
+      "padded_replays": 5,
+      "real_rows": 3736,
+      "padding_rows": 16,
+      "initial_allocated_mib": 644.49462890625,
+      "current_allocated_mib": 644.54638671875,
+      "peak_allocated_mib": 997.732421875,
+      "peak_reserved_mib": 1500.0,
+      "prefix_hit_rate": 0.9921875,
+      "idle_invariants": true,
+      "short_requests": 0,
+      "finish_length": 128,
+      "finish_stop": 0,
+      "ttft_p50_s": 1.4547567999979947,
+      "ttft_p95_s": 1.871698800008744,
+      "completion_p50_s": 4.477695950015914,
+      "completion_p95_s": 4.553534500009846,
+      "queue_p50_s": 3.750241699983599,
+      "queue_p95_s": 7.859022900003475,
+      "workload": "fixed32",
+      "startup_seconds": 18.560877399984747,
+      "profile": "int4_weights_fp16_kv",
+      "weight": "int4",
+      "kv": "fp16",
+      "kv_pool_mib": 192.0
+    },
+    {
+      "mode": "int4",
+      "trial": 1,
+      "successful": 128,
+      "generated_tokens": 4096,
+      "expected_token_budget": 4096,
+      "full_token_budget": true,
+      "elapsed_s": 17.98834389995318,
+      "aggregate_tps": 227.7030071684732,
+      "graph_coverage_pct": 88.05970149253731,
+      "captures": 2,
+      "replays": 118,
+      "fallbacks": 16,
+      "padded_replays": 6,
+      "real_rows": 3738,
+      "padding_rows": 22,
+      "initial_allocated_mib": 560.33056640625,
+      "current_allocated_mib": 560.39111328125,
+      "peak_allocated_mib": 997.732421875,
+      "peak_reserved_mib": 1304.0,
+      "prefix_hit_rate": 0.9921875,
+      "idle_invariants": true,
+      "short_requests": 0,
+      "finish_length": 128,
+      "finish_stop": 0,
+      "ttft_p50_s": 1.3250721500080545,
+      "ttft_p95_s": 1.8528680999879725,
+      "completion_p50_s": 4.080494099995121,
+      "completion_p95_s": 5.261373899993487,
+      "queue_p50_s": 2.9278972499980593,
+      "queue_p95_s": 6.335442599966191,
+      "workload": "fixed32",
+      "startup_seconds": 19.03344389999984,
+      "profile": "int4_weights_int8_g32_kv",
+      "weight": "int4",
+      "kv": "int8_g32",
+      "kv_pool_mib": 108.0
+    },
+    {
+      "mode": "int4",
+      "trial": 1,
+      "successful": 128,
+      "generated_tokens": 4096,
+      "expected_token_budget": 4096,
+      "full_token_budget": true,
+      "elapsed_s": 18.14304350002203,
+      "aggregate_tps": 225.76146058377836,
+      "graph_coverage_pct": 88.05970149253731,
+      "captures": 2,
+      "replays": 118,
+      "fallbacks": 16,
+      "padded_replays": 5,
+      "real_rows": 3736,
+      "padding_rows": 16,
+      "initial_allocated_mib": 548.30712890625,
+      "current_allocated_mib": 548.35888671875,
+      "peak_allocated_mib": 997.732421875,
+      "peak_reserved_mib": 1258.0,
+      "prefix_hit_rate": 0.9921875,
+      "idle_invariants": true,
+      "short_requests": 0,
+      "finish_length": 128,
+      "finish_stop": 0,
+      "ttft_p50_s": 1.385090699972352,
+      "ttft_p95_s": 1.9204103999654762,
+      "completion_p50_s": 4.151520250015892,
+      "completion_p95_s": 5.110609200026374,
+      "queue_p50_s": 4.129901850019815,
+      "queue_p95_s": 7.67392500000773,
+      "workload": "fixed32",
+      "startup_seconds": 20.114406600012444,
+      "profile": "int4_weights_mixed_kv",
+      "weight": "int4",
+      "kv": "k8g8_v4a16",
+      "kv_pool_mib": 96.0
+    },
+    {
+      "mode": "gptq_block",
+      "trial": 1,
+      "successful": 128,
+      "generated_tokens": 4096,
+      "expected_token_budget": 4096,
+      "full_token_budget": true,
+      "elapsed_s": 18.87552900001174,
+      "aggregate_tps": 217.00054075292155,
+      "graph_coverage_pct": 88.05970149253731,
+      "captures": 2,
+      "replays": 118,
+      "fallbacks": 16,
+      "padded_replays": 5,
+      "real_rows": 3736,
+      "padding_rows": 16,
+      "initial_allocated_mib": 644.49462890625,
+      "current_allocated_mib": 644.54638671875,
+      "peak_allocated_mib": 836.494140625,
+      "peak_reserved_mib": 880.0,
+      "prefix_hit_rate": 0.9921875,
+      "idle_invariants": true,
+      "short_requests": 0,
+      "finish_length": 128,
+      "finish_stop": 0,
+      "ttft_p50_s": 1.4937395000015385,
+      "ttft_p95_s": 1.8343496000161394,
+      "completion_p50_s": 4.43251254997449,
+      "completion_p95_s": 4.933262200036552,
+      "queue_p50_s": 4.036674649984343,
+      "queue_p95_s": 7.980060000007507,
+      "workload": "fixed32",
+      "startup_seconds": 21.151263099978678,
+      "profile": "gptq_style_int4_fp16_kv",
+      "weight": "gptq_block",
+      "kv": "fp16",
+      "kv_pool_mib": 192.0
+    },
+    {
+      "mode": "gptq_block",
+      "trial": 2,
+      "successful": 128,
+      "generated_tokens": 4096,
+      "expected_token_budget": 4096,
+      "full_token_budget": true,
+      "elapsed_s": 20.346087699988857,
+      "aggregate_tps": 201.3163444686343,
+      "graph_coverage_pct": 88.05970149253731,
+      "captures": 2,
+      "replays": 118,
+      "fallbacks": 16,
+      "padded_replays": 5,
+      "real_rows": 3736,
+      "padding_rows": 16,
+      "initial_allocated_mib": 644.49462890625,
+      "current_allocated_mib": 644.54638671875,
+      "peak_allocated_mib": 836.494140625,
+      "peak_reserved_mib": 880.0,
+      "prefix_hit_rate": 0.9921875,
+      "idle_invariants": true,
+      "short_requests": 0,
+      "finish_length": 128,
+      "finish_stop": 0,
+      "ttft_p50_s": 1.516405800008215,
+      "ttft_p95_s": 2.0702286000014283,
+      "completion_p50_s": 4.718592349992832,
+      "completion_p95_s": 5.434865099960007,
+      "queue_p50_s": 4.863316000007326,
+      "queue_p95_s": 9.400773599976674,
+      "workload": "fixed32",
+      "startup_seconds": 27.65837580000516,
+      "profile": "gptq_style_int4_fp16_kv",
+      "weight": "gptq_block",
+      "kv": "fp16",
+      "kv_pool_mib": 192.0
+    },
+    {
+      "mode": "int4",
+      "trial": 2,
+      "successful": 128,
+      "generated_tokens": 4096,
+      "expected_token_budget": 4096,
+      "full_token_budget": true,
+      "elapsed_s": 18.54987779998919,
+      "aggregate_tps": 220.81007994577664,
+      "graph_coverage_pct": 88.05970149253731,
+      "captures": 2,
+      "replays": 118,
+      "fallbacks": 16,
+      "padded_replays": 5,
+      "real_rows": 3736,
+      "padding_rows": 16,
+      "initial_allocated_mib": 548.30712890625,
+      "current_allocated_mib": 548.35888671875,
+      "peak_allocated_mib": 997.732421875,
+      "peak_reserved_mib": 1258.0,
+      "prefix_hit_rate": 0.9921875,
+      "idle_invariants": true,
+      "short_requests": 0,
+      "finish_length": 128,
+      "finish_stop": 0,
+      "ttft_p50_s": 1.5315523499739356,
+      "ttft_p95_s": 1.9141460999962874,
+      "completion_p50_s": 4.342276800016407,
+      "completion_p95_s": 5.125025099958293,
+      "queue_p50_s": 4.248078949986957,
+      "queue_p95_s": 8.055293800015935,
+      "workload": "fixed32",
+      "startup_seconds": 19.614316700026393,
+      "profile": "int4_weights_mixed_kv",
+      "weight": "int4",
+      "kv": "k8g8_v4a16",
+      "kv_pool_mib": 96.0
+    },
+    {
+      "mode": "int4",
+      "trial": 2,
+      "successful": 128,
+      "generated_tokens": 4096,
+      "expected_token_budget": 4096,
+      "full_token_budget": true,
+      "elapsed_s": 17.861328699975275,
+      "aggregate_tps": 229.32224521491898,
+      "graph_coverage_pct": 88.05970149253731,
+      "captures": 2,
+      "replays": 118,
+      "fallbacks": 16,
+      "padded_replays": 5,
+      "real_rows": 3736,
+      "padding_rows": 16,
+      "initial_allocated_mib": 560.33056640625,
+      "current_allocated_mib": 560.38232421875,
+      "peak_allocated_mib": 997.732421875,
+      "peak_reserved_mib": 1306.0,
+      "prefix_hit_rate": 0.9921875,
+      "idle_invariants": true,
+      "short_requests": 0,
+      "finish_length": 128,
+      "finish_stop": 0,
+      "ttft_p50_s": 1.4171952999895439,
+      "ttft_p95_s": 1.7105443000327796,
+      "completion_p50_s": 4.232830149994697,
+      "completion_p95_s": 4.651606099971104,
+      "queue_p50_s": 3.616192349995254,
+      "queue_p95_s": 7.338070800013375,
+      "workload": "fixed32",
+      "startup_seconds": 19.59462569997413,
+      "profile": "int4_weights_int8_g32_kv",
+      "weight": "int4",
+      "kv": "int8_g32",
+      "kv_pool_mib": 108.0
+    },
+    {
+      "mode": "int4",
+      "trial": 2,
+      "successful": 128,
+      "generated_tokens": 4096,
+      "expected_token_budget": 4096,
+      "full_token_budget": true,
+      "elapsed_s": 18.610633800039068,
+      "aggregate_tps": 220.08922662222292,
+      "graph_coverage_pct": 88.05970149253731,
+      "captures": 2,
+      "replays": 118,
+      "fallbacks": 16,
+      "padded_replays": 5,
+      "real_rows": 3736,
+      "padding_rows": 16,
+      "initial_allocated_mib": 644.49462890625,
+      "current_allocated_mib": 644.54638671875,
+      "peak_allocated_mib": 997.732421875,
+      "peak_reserved_mib": 1500.0,
+      "prefix_hit_rate": 0.9921875,
+      "idle_invariants": true,
+      "short_requests": 0,
+      "finish_length": 128,
+      "finish_stop": 0,
+      "ttft_p50_s": 1.4226355500286445,
+      "ttft_p95_s": 1.8384054000489414,
+      "completion_p50_s": 4.325792650022777,
+      "completion_p95_s": 4.848270400019828,
+      "queue_p50_s": 3.912639500026126,
+      "queue_p95_s": 7.7106880999985155,
+      "workload": "fixed32",
+      "startup_seconds": 19.58096450002631,
+      "profile": "int4_weights_fp16_kv",
+      "weight": "int4",
+      "kv": "fp16",
+      "kv_pool_mib": 192.0
+    },
+    {
+      "mode": "int8",
+      "trial": 2,
+      "successful": 128,
+      "generated_tokens": 4096,
+      "expected_token_budget": 4096,
+      "full_token_budget": true,
+      "elapsed_s": 19.222279499983415,
+      "aggregate_tps": 213.08607025527508,
+      "graph_coverage_pct": 88.05970149253731,
+      "captures": 2,
+      "replays": 118,
+      "fallbacks": 16,
+      "padded_replays": 5,
+      "real_rows": 3736,
+      "padding_rows": 16,
+      "initial_allocated_mib": 794.95166015625,
+      "current_allocated_mib": 795.00341796875,
+      "peak_allocated_mib": 998.0234375,
+      "peak_reserved_mib": 1518.0,
+      "prefix_hit_rate": 0.9921875,
+      "idle_invariants": true,
+      "short_requests": 0,
+      "finish_length": 128,
+      "finish_stop": 0,
+      "ttft_p50_s": 1.5135596500185784,
+      "ttft_p95_s": 2.124319900001865,
+      "completion_p50_s": 4.442494750022888,
+      "completion_p95_s": 5.253603400022257,
+      "queue_p50_s": 4.447607549960958,
+      "queue_p95_s": 8.44700210000854,
+      "workload": "fixed32",
+      "startup_seconds": 20.13323770003626,
+      "profile": "int8_weights_fp16_kv",
+      "weight": "int8",
+      "kv": "fp16",
+      "kv_pool_mib": 192.0
+    },
+    {
+      "mode": "fp16",
+      "trial": 2,
+      "successful": 128,
+      "generated_tokens": 4096,
+      "expected_token_budget": 4096,
+      "full_token_budget": true,
+      "elapsed_s": 18.289224899956025,
+      "aggregate_tps": 223.9570032303473,
+      "graph_coverage_pct": 88.05970149253731,
+      "captures": 2,
+      "replays": 118,
+      "fallbacks": 16,
+      "padded_replays": 5,
+      "real_rows": 3736,
+      "padding_rows": 16,
+      "initial_allocated_mib": 1142.54150390625,
+      "current_allocated_mib": 1142.59326171875,
+      "peak_allocated_mib": 1334.541015625,
+      "peak_reserved_mib": 1406.0,
+      "prefix_hit_rate": 0.9921875,
+      "idle_invariants": true,
+      "short_requests": 0,
+      "finish_length": 128,
+      "finish_stop": 0,
+      "ttft_p50_s": 1.4103739999700338,
+      "ttft_p95_s": 1.846801300009247,
+      "completion_p50_s": 4.3068634499795735,
+      "completion_p95_s": 4.67038229998434,
+      "queue_p50_s": 3.188222799979849,
+      "queue_p95_s": 7.278281399987173,
+      "workload": "fixed32",
+      "startup_seconds": 17.53224530001171,
+      "profile": "fp16_weights_fp16_kv",
+      "weight": "fp16",
+      "kv": "fp16",
+      "kv_pool_mib": 192.0
+    }
+  ],
+  "small_summary": {
+    "fp16_weights_fp16_kv": {
+      "trials": 2,
+      "full_budget_trials": 2,
+      "all_full_token_budget": true,
+      "generated_tokens": [
+        4096,
+        4096
+      ],
+      "successful": 256,
+      "aggregate_tps": 227.05588472163225,
+      "ttft_p50_s": 1.404947449977044,
+      "ttft_p95_s": 1.7803179000038654,
+      "completion_p50_s": 4.255456124985358,
+      "completion_p95_s": 4.545786750008119,
+      "initial_allocated_mib": 1142.54150390625,
+      "peak_allocated_mib": 1334.541015625,
+      "peak_reserved_mib": 1406.0,
+      "graph_coverage_pct": 88.05970149253731,
+      "kv_pool_mib": 192.0,
+      "startup_seconds": 17.787629550002748,
+      "median_full_budget_tps": 227.05588472163225,
+      "combined_cache_quality_pass": null,
+      "speedup_vs_fp16_weights_fp16_kv": 1.0,
+      "speedup_vs_int4_weights_fp16_kv": 1.030764526350167
+    },
+    "int8_weights_fp16_kv": {
+      "trials": 2,
+      "full_budget_trials": 2,
+      "all_full_token_budget": true,
+      "generated_tokens": [
+        4096,
+        4096
+      ],
+      "successful": 256,
+      "aggregate_tps": 211.95564096419554,
+      "ttft_p50_s": 1.5332982750114752,
+      "ttft_p95_s": 1.979594599979464,
+      "completion_p50_s": 4.555346750013996,
+      "completion_p95_s": 5.050494850001996,
+      "initial_allocated_mib": 794.95166015625,
+      "peak_allocated_mib": 998.0234375,
+      "peak_reserved_mib": 1518.0,
+      "graph_coverage_pct": 88.05970149253731,
+      "kv_pool_mib": 192.0,
+      "startup_seconds": 19.61532680003438,
+      "median_full_budget_tps": 211.95564096419554,
+      "combined_cache_quality_pass": null,
+      "speedup_vs_fp16_weights_fp16_kv": 0.9334954750195115,
+      "speedup_vs_int4_weights_fp16_kv": 0.962214021158511
+    },
+    "int4_weights_fp16_kv": {
+      "trials": 2,
+      "full_budget_trials": 2,
+      "all_full_token_budget": true,
+      "generated_tokens": [
+        4096,
+        4096
+      ],
+      "successful": 256,
+      "aggregate_tps": 220.2791024693236,
+      "ttft_p50_s": 1.4386961750133196,
+      "ttft_p95_s": 1.8550521000288427,
+      "completion_p50_s": 4.401744300019345,
+      "completion_p95_s": 4.700902450014837,
+      "initial_allocated_mib": 644.49462890625,
+      "peak_allocated_mib": 997.732421875,
+      "peak_reserved_mib": 1500.0,
+      "graph_coverage_pct": 88.05970149253731,
+      "kv_pool_mib": 192.0,
+      "startup_seconds": 19.07092095000553,
+      "median_full_budget_tps": 220.2791024693236,
+      "combined_cache_quality_pass": null,
+      "speedup_vs_fp16_weights_fp16_kv": 0.9701536815017284,
+      "speedup_vs_int4_weights_fp16_kv": 1.0
+    },
+    "int4_weights_int8_g32_kv": {
+      "trials": 2,
+      "full_budget_trials": 2,
+      "all_full_token_budget": true,
+      "generated_tokens": [
+        4096,
+        4096
+      ],
+      "successful": 256,
+      "aggregate_tps": 228.51262619169609,
+      "ttft_p50_s": 1.3711337249987992,
+      "ttft_p95_s": 1.781706200010376,
+      "completion_p50_s": 4.156662124994909,
+      "completion_p95_s": 4.956489999982296,
+      "initial_allocated_mib": 560.33056640625,
+      "peak_allocated_mib": 997.732421875,
+      "peak_reserved_mib": 1305.0,
+      "graph_coverage_pct": 88.05970149253731,
+      "kv_pool_mib": 108.0,
+      "startup_seconds": 19.314034799986985,
+      "median_full_budget_tps": 228.51262619169609,
+      "combined_cache_quality_pass": false,
+      "speedup_vs_fp16_weights_fp16_kv": null,
+      "speedup_vs_int4_weights_fp16_kv": null
+    },
+    "int4_weights_mixed_kv": {
+      "trials": 2,
+      "full_budget_trials": 2,
+      "all_full_token_budget": true,
+      "generated_tokens": [
+        4096,
+        4096
+      ],
+      "successful": 256,
+      "aggregate_tps": 223.2857702647775,
+      "ttft_p50_s": 1.4583215249731438,
+      "ttft_p95_s": 1.9172782499808818,
+      "completion_p50_s": 4.2468985250161495,
+      "completion_p95_s": 5.117817149992334,
+      "initial_allocated_mib": 548.30712890625,
+      "peak_allocated_mib": 997.732421875,
+      "peak_reserved_mib": 1258.0,
+      "graph_coverage_pct": 88.05970149253731,
+      "kv_pool_mib": 96.0,
+      "startup_seconds": 19.86436165001942,
+      "median_full_budget_tps": 223.2857702647775,
+      "combined_cache_quality_pass": true,
+      "speedup_vs_fp16_weights_fp16_kv": 0.9833956540634177,
+      "speedup_vs_int4_weights_fp16_kv": 1.0136493555754915
+    },
+    "gptq_style_int4_fp16_kv": {
+      "trials": 2,
+      "full_budget_trials": 2,
+      "all_full_token_budget": true,
+      "generated_tokens": [
+        4096,
+        4096
+      ],
+      "successful": 256,
+      "aggregate_tps": 209.1584426107779,
+      "ttft_p50_s": 1.5050726500048768,
+      "ttft_p95_s": 1.9522891000087839,
+      "completion_p50_s": 4.575552449983661,
+      "completion_p95_s": 5.184063649998279,
+      "initial_allocated_mib": 644.49462890625,
+      "peak_allocated_mib": 836.494140625,
+      "peak_reserved_mib": 880.0,
+      "graph_coverage_pct": 88.05970149253731,
+      "kv_pool_mib": 192.0,
+      "startup_seconds": 24.40481944999192,
+      "median_full_budget_tps": 209.1584426107779,
+      "combined_cache_quality_pass": null,
+      "speedup_vs_fp16_weights_fp16_kv": 0.9211760482103497,
+      "speedup_vs_int4_weights_fp16_kv": 0.9495155930186597
+    }
+  },
+  "large_models": {
+    "1.5b": {
+      "profile": "streaming_int4_fp32_attention_fp16_kv",
+      "graph_limit": 512,
+      "preflight_pass": true,
+      "summary": {
+        "original_short_c1": {
+          "repeat_parity": true,
+          "exact_token_ids": true,
+          "full_token_budget": true,
+          "capture_free": true,
+          "complete": true,
+          "timing_comparable": true,
+          "successful": 2,
+          "total_output_tokens": 32,
+          "graph_replays": 30,
+          "aggregate_tps": 45.79556716753076,
+          "ttft_p50_s": 0.16357395000522956,
+          "completion_p50_s": 0.3495303000090644,
+          "peak_allocated_mib": 1491.2451171875,
+          "peak_reserved_mib": 1726.0
+        },
+        "holdout_short_c4": {
+          "repeat_parity": true,
+          "exact_token_ids": true,
+          "full_token_budget": true,
+          "capture_free": true,
+          "complete": true,
+          "timing_comparable": true,
+          "successful": 8,
+          "total_output_tokens": 128,
+          "graph_replays": 28,
+          "aggregate_tps": 66.75777363832589,
+          "ttft_p50_s": 0.4679360499867471,
+          "completion_p50_s": 0.9570050500042271,
+          "peak_allocated_mib": 1491.2451171875,
+          "peak_reserved_mib": 1726.0
+        },
+        "original_long_c1": {
+          "repeat_parity": true,
+          "exact_token_ids": true,
+          "full_token_budget": true,
+          "capture_free": true,
+          "complete": true,
+          "timing_comparable": true,
+          "successful": 2,
+          "total_output_tokens": 32,
+          "graph_replays": 0,
+          "aggregate_tps": 3.945457316026578,
+          "ttft_p50_s": 1.7932394500239752,
+          "completion_p50_s": 4.060441750014434,
+          "peak_allocated_mib": 1491.2451171875,
+          "peak_reserved_mib": 1726.0
+        },
+        "original_long_c4": {
+          "repeat_parity": false,
+          "exact_token_ids": true,
+          "full_token_budget": true,
+          "capture_free": true,
+          "complete": true,
+          "timing_comparable": false,
+          "successful": 8,
+          "total_output_tokens": 128,
+          "graph_replays": 0,
+          "aggregate_tps": 7.992236334332752,
+          "ttft_p50_s": 3.8263312249910086,
+          "completion_p50_s": 7.162853175002965,
+          "peak_allocated_mib": 1491.2451171875,
+          "peak_reserved_mib": 1726.0
+        },
+        "holdout_mixed_c4": {
+          "repeat_parity": true,
+          "exact_token_ids": true,
+          "full_token_budget": true,
+          "capture_free": true,
+          "complete": true,
+          "timing_comparable": true,
+          "successful": 8,
+          "total_output_tokens": 128,
+          "graph_replays": 0,
+          "aggregate_tps": 10.307445087262554,
+          "ttft_p50_s": 1.4690607750235358,
+          "completion_p50_s": 5.242909175023669,
+          "peak_allocated_mib": 1491.2451171875,
+          "peak_reserved_mib": 1726.0
+        }
+      },
+      "arm": {
+        "arm": "reference512",
+        "model": "models/qwen-1.5b",
+        "startup_s": 34.51226019999012,
+        "preflight": {
+          "preflight": {
+            "passed": true,
+            "degenerate_repetition": false,
+            "tokens": [
+              [
+                94780,
+                425,
+                31924,
+                11,
+                22670,
+                13850,
+                9551,
+                11
+              ]
+            ],
+            "texts": [
+              "Continuous Batching, GPU Memory Management,"
+            ],
+            "elapsed_s": 3.7982028999831527,
+            "peak_allocated_mib": 1491.2451171875
+          },
+          "prompt_lengths": {
+            "original_short_c1": [
+              55
+            ],
+            "original_long_c1": [
+              1155
+            ],
+            "original_long_c4": [
+              1155,
+              1155,
+              1155,
+              1155
+            ],
+            "holdout_short_c4": [
+              55,
+              55,
+              53,
+              55
+            ],
+            "holdout_mid_c1": [
+              834
+            ],
+            "holdout_long_c4": [
+              1203,
+              1202,
+              1201,
+              1202
+            ],
+            "holdout_mixed_c4": [
+              55,
+              1202,
+              832,
+              55
+            ]
+          },
+          "repetitions": {
+            "original_short_c1": [
+              0
+            ],
+            "original_long_c1": [
+              0
+            ],
+            "original_long_c4": [
+              0,
+              0,
+              0,
+              0
+            ],
+            "holdout_short_c4": [
+              0,
+              0,
+              0,
+              0
+            ],
+            "holdout_mid_c1": [
+              19
+            ],
+            "holdout_long_c4": [
+              28,
+              28,
+              28,
+              28
+            ],
+            "holdout_mixed_c4": [
+              0,
+              28,
+              19,
+              0
+            ]
+          },
+          "layers": 28,
+          "gpu": "NVIDIA GeForce RTX 3060 Laptop GPU",
+          "torch": "2.15.0+cu132",
+          "graph": {
+            "captures": 0,
+            "greedy_replays": 0,
+            "greedy_rows": 0,
+            "cloned_output_bytes": 0,
+            "metadata_reuse_enabled": true,
+            "metadata_reuse_updates": 0,
+            "max_context_padding_ratio": 2.0,
+            "context_buckets": [
+              64,
+              128,
+              256,
+              512
+            ],
+            "long_graph_max_batch": 4,
+            "registry_capacity": 16,
+            "registry_size": 0,
+            "fallback_reasons": {
+              "prefill_or_mixed": 10,
+              "unsupported_context_length": 7
+            },
+            "replays_by_key": {},
+            "registry_misses_by_key": {},
+            "profile_enabled": false,
+            "host_timing_ms": {},
+            "memory_at_init": {
+              "allocated_mib": 1323.24560546875,
+              "reserved_mib": 1698.0,
+              "peak_allocated_mib": 1491.2451171875,
+              "peak_reserved_mib": 1698.0
+            },
+            "memory_current": {
+              "allocated_mib": 1323.24560546875,
+              "reserved_mib": 1704.0,
+              "peak_allocated_mib": 1491.2451171875,
+              "peak_reserved_mib": 1704.0
+            },
+            "capture_memory": {},
+            "padded_enabled": true,
+            "padded_replays": 0,
+            "real_rows": 0,
+            "padding_rows": 0,
+            "scratch_slots": 32,
+            "scratch_memory_mib": 0.875,
+            "replays": 0,
+            "fallbacks": 17,
+            "capture_ms": 0.0,
+            "keys": []
+          },
+          "arm": "reference512",
+          "captures": {}
+        },
+        "cases": {
+          "original_short_c1": {
+            "warmup": {
+              "case": "original_short_c1",
+              "concurrency": 1,
+              "elapsed_s": 1.384674199973233,
+              "requests": [
+                {
+                  "index": 0,
+                  "request_id": "chatcmpl-7d24dafb86714f74ac1ca35fe4a4cddf",
+                  "prompt_tokens": 55,
+                  "tokens": 16,
+                  "finish_reason": "length",
+                  "text": "Continuous Batching, GPU Memory Management, and Paged Attention are advanced techniques used",
+                  "ttft_s": 0.22073010000167415,
+                  "completion_s": 1.384428899968043,
+                  "token_ids": [
+                    94780,
+                    425,
+                    31924,
+                    11,
+                    22670,
+                    13850,
+                    9551,
+                    11,
+                    323,
+                    393,
+                    3279,
+                    62020,
+                    525,
+                    10847,
+                    12538,
+                    1483
+                  ]
+                }
+              ],
+              "aggregate_tps": 11.555064722307453,
+              "full_token_budget": true,
+              "ttft_p50_s": 0.22073010000167415,
+              "completion_p50_s": 1.384428899968043,
+              "graph": {
+                "captures": 2,
+                "replays": 15,
+                "greedy_replays": 15,
+                "keys": {
+                  "1x64:greedy": 9,
+                  "1x128:greedy": 6
+                },
+                "fallbacks": {
+                  "prefill_or_mixed": 1
+                },
+                "registry_size": 2,
+                "memory": {
+                  "allocated_mib": 1323.25537109375,
+                  "reserved_mib": 1496.0,
+                  "peak_allocated_mib": 1491.2451171875,
+                  "peak_reserved_mib": 1726.0
+                },
+                "native_replays": 0,
+                "greedy_rows": 15,
+                "capture_audit": {
+                  "1x64:greedy": {
+                    "backend": "reference",
+                    "dispatch_delta": 0
+                  },
+                  "1x128:greedy": {
+                    "backend": "reference",
+                    "dispatch_delta": 0
+                  }
+                }
+              }
+            },
+            "trials": [
+              {
+                "case": "original_short_c1",
+                "concurrency": 1,
+                "elapsed_s": 0.3617354999878444,
+                "requests": [
+                  {
+                    "index": 0,
+                    "request_id": "chatcmpl-d7f289f05e824d8fbf11fc1f7d71888b",
+                    "prompt_tokens": 55,
+                    "tokens": 16,
+                    "finish_reason": "length",
+                    "text": "Continuous Batching, GPU Memory Management, and Paged Attention are advanced techniques used",
+                    "ttft_s": 0.16419099998893216,
+                    "completion_s": 0.3615087000071071,
+                    "token_ids": [
+                      94780,
+                      425,
+                      31924,
+                      11,
+                      22670,
+                      13850,
+                      9551,
+                      11,
+                      323,
+                      393,
+                      3279,
+                      62020,
+                      525,
+                      10847,
+                      12538,
+                      1483
+                    ]
+                  }
+                ],
+                "aggregate_tps": 44.23121313926241,
+                "full_token_budget": true,
+                "ttft_p50_s": 0.16419099998893216,
+                "completion_p50_s": 0.3615087000071071,
+                "graph": {
+                  "captures": 0,
+                  "replays": 15,
+                  "greedy_replays": 15,
+                  "keys": {
+                    "1x64:greedy": 9,
+                    "1x128:greedy": 6
+                  },
+                  "fallbacks": {
+                    "prefill_or_mixed": 1
+                  },
+                  "registry_size": 2,
+                  "memory": {
+                    "allocated_mib": 1323.25537109375,
+                    "reserved_mib": 1520.0,
+                    "peak_allocated_mib": 1491.2451171875,
+                    "peak_reserved_mib": 1726.0
+                  },
+                  "native_replays": 0,
+                  "greedy_rows": 15,
+                  "capture_audit": {
+                    "1x64:greedy": {
+                      "backend": "reference",
+                      "dispatch_delta": 0
+                    },
+                    "1x128:greedy": {
+                      "backend": "reference",
+                      "dispatch_delta": 0
+                    }
+                  }
+                }
+              },
+              {
+                "case": "original_short_c1",
+                "concurrency": 1,
+                "elapsed_s": 0.3378383999806829,
+                "requests": [
+                  {
+                    "index": 0,
+                    "request_id": "chatcmpl-93254071a49e4482bccb3dc7f5916e91",
+                    "prompt_tokens": 55,
+                    "tokens": 16,
+                    "finish_reason": "length",
+                    "text": "Continuous Batching, GPU Memory Management, and Paged Attention are advanced techniques used",
+                    "ttft_s": 0.16295690002152696,
+                    "completion_s": 0.33755190001102164,
+                    "token_ids": [
+                      94780,
+                      425,
+                      31924,
+                      11,
+                      22670,
+                      13850,
+                      9551,
+                      11,
+                      323,
+                      393,
+                      3279,
+                      62020,
+                      525,
+                      10847,
+                      12538,
+                      1483
+                    ]
+                  }
+                ],
+                "aggregate_tps": 47.35992119579911,
+                "full_token_budget": true,
+                "ttft_p50_s": 0.16295690002152696,
+                "completion_p50_s": 0.33755190001102164,
+                "graph": {
+                  "captures": 0,
+                  "replays": 15,
+                  "greedy_replays": 15,
+                  "keys": {
+                    "1x64:greedy": 9,
+                    "1x128:greedy": 6
+                  },
+                  "fallbacks": {
+                    "prefill_or_mixed": 1
+                  },
+                  "registry_size": 2,
+                  "memory": {
+                    "allocated_mib": 1323.25537109375,
+                    "reserved_mib": 1520.0,
+                    "peak_allocated_mib": 1491.2451171875,
+                    "peak_reserved_mib": 1726.0
+                  },
+                  "native_replays": 0,
+                  "greedy_rows": 15,
+                  "capture_audit": {
+                    "1x64:greedy": {
+                      "backend": "reference",
+                      "dispatch_delta": 0
+                    },
+                    "1x128:greedy": {
+                      "backend": "reference",
+                      "dispatch_delta": 0
+                    }
+                  }
+                }
+              }
+            ],
+            "capture_excluded": [],
+            "complete": true
+          },
+          "holdout_short_c4": {
+            "warmup": {
+              "case": "holdout_short_c4",
+              "concurrency": 4,
+              "elapsed_s": 1.8459947000374086,
+              "requests": [
+                {
+                  "index": 0,
+                  "request_id": "chatcmpl-338568b9c07b4603967270ae3678cac3",
+                  "prompt_tokens": 55,
+                  "tokens": 16,
+                  "finish_reason": "length",
+                  "text": "FIFO (First-In-First-Out) and LRU (Least Recently Used",
+                  "ttft_s": 0.18033050000667572,
+                  "completion_s": 1.8167145000188611,
+                  "token_ids": [
+                    37,
+                    25997,
+                    320,
+                    5338,
+                    31500,
+                    12,
+                    5338,
+                    84515,
+                    8,
+                    323,
+                    444,
+                    36003,
+                    320,
+                    81816,
+                    40996,
+                    12199
+                  ]
+                },
+                {
+                  "index": 1,
+                  "request_id": "chatcmpl-9e7ee64241af40ba9ac00efdfa614b32",
+                  "prompt_tokens": 55,
+                  "tokens": 16,
+                  "finish_reason": "length",
+                  "text": "Cache locality is a fundamental concept in computer science, particularly in the context of data",
+                  "ttft_s": 0.4835499000037089,
+                  "completion_s": 1.8438755000242963,
+                  "token_ids": [
+                    8233,
+                    68087,
+                    374,
+                    264,
+                    15811,
+                    7286,
+                    304,
+                    6366,
+                    8038,
+                    11,
+                    7945,
+                    304,
+                    279,
+                    2266,
+                    315,
+                    821
+                  ]
+                },
+                {
+                  "index": 2,
+                  "request_id": "chatcmpl-5bdbf9d2856d4cf3b5bdc86275f47192",
+                  "prompt_tokens": 53,
+                  "tokens": 16,
+                  "finish_reason": "length",
+                  "text": "Capacity, concurrency, and response latency are three critical metrics that are closely related to",
+                  "ttft_s": 0.48352090001571923,
+                  "completion_s": 1.8441853999975137,
+                  "token_ids": [
+                    29392,
+                    11,
+                    78010,
+                    11,
+                    323,
+                    2033,
+                    39270,
+                    525,
+                    2326,
+                    9023,
+                    16734,
+                    429,
+                    525,
+                    15148,
+                    5435,
+                    311
+                  ]
+                },
+                {
+                  "index": 3,
+                  "request_id": "chatcmpl-0ac5946e6ddd4df49a7cc7f0ea0281fb",
+                  "prompt_tokens": 55,
+                  "tokens": 16,
+                  "finish_reason": "length",
+                  "text": "Testing the correctness of a cache's ability to invalidate stale values involves several key steps",
+                  "ttft_s": 0.48338769999099895,
+                  "completion_s": 1.840640100010205,
+                  "token_ids": [
+                    16451,
+                    279,
+                    57323,
+                    315,
+                    264,
+                    6500,
+                    594,
+                    5726,
+                    311,
+                    39943,
+                    50351,
+                    2750,
+                    17601,
+                    3807,
+                    1376,
+                    7354
+                  ]
+                }
+              ],
+              "aggregate_tps": 34.6696553347109,
+              "full_token_budget": true,
+              "ttft_p50_s": 0.4834543000033591,
+              "completion_p50_s": 1.8422578000172507,
+              "graph": {
+                "captures": 2,
+                "replays": 14,
+                "greedy_replays": 14,
+                "keys": {
+                  "4x64:greedy": 8,
+                  "4x128:greedy": 6
+                },
+                "fallbacks": {
+                  "prefill_or_mixed": 2,
+                  "context_padding_limit": 1
+                },
+                "registry_size": 4,
+                "memory": {
+                  "allocated_mib": 1323.26953125,
+                  "reserved_mib": 1540.0,
+                  "peak_allocated_mib": 1491.2451171875,
+                  "peak_reserved_mib": 1726.0
+                },
+                "native_replays": 0,
+                "greedy_rows": 55,
+                "capture_audit": {
+                  "1x64:greedy": {
+                    "backend": "reference",
+                    "dispatch_delta": 0
+                  },
+                  "1x128:greedy": {
+                    "backend": "reference",
+                    "dispatch_delta": 0
+                  },
+                  "4x64:greedy": {
+                    "backend": "reference",
+                    "dispatch_delta": 0
+                  },
+                  "4x128:greedy": {
+                    "backend": "reference",
+                    "dispatch_delta": 0
+                  }
+                }
+              }
+            },
+            "trials": [
+              {
+                "case": "holdout_short_c4",
+                "concurrency": 4,
+                "elapsed_s": 0.9867708000238054,
+                "requests": [
+                  {
+                    "index": 0,
+                    "request_id": "chatcmpl-eca1ade066b74e72a32eefabcf647221",
+                    "prompt_tokens": 55,
+                    "tokens": 16,
+                    "finish_reason": "length",
+                    "text": "FIFO (First-In-First-Out) and LRU (Least Recently Used",
+                    "ttft_s": 0.21988350001629442,
+                    "completion_s": 0.960174800013192,
+                    "token_ids": [
+                      37,
+                      25997,
+                      320,
+                      5338,
+                      31500,
+                      12,
+                      5338,
+                      84515,
+                      8,
+                      323,
+                      444,
+                      36003,
+                      320,
+                      81816,
+                      40996,
+                      12199
+                    ]
+                  },
+                  {
+                    "index": 1,
+                    "request_id": "chatcmpl-7a38b1211d7046d5980603b809b918a7",
+                    "prompt_tokens": 55,
+                    "tokens": 16,
+                    "finish_reason": "length",
+                    "text": "Cache locality is a fundamental concept in computer science, particularly in the context of data",
+                    "ttft_s": 0.5022009999956936,
+                    "completion_s": 0.9833917000214569,
+                    "token_ids": [
+                      8233,
+                      68087,
+                      374,
+                      264,
+                      15811,
+                      7286,
+                      304,
+                      6366,
+                      8038,
+                      11,
+                      7945,
+                      304,
+                      279,
+                      2266,
+                      315,
+                      821
+                    ]
+                  },
+                  {
+                    "index": 2,
+                    "request_id": "chatcmpl-12086f6c46f042de9adb9e6ea45a6a9d",
+                    "prompt_tokens": 53,
+                    "tokens": 16,
+                    "finish_reason": "length",
+                    "text": "Capacity, concurrency, and response latency are three critical metrics that are closely related to",
+                    "ttft_s": 0.5021670999703929,
+                    "completion_s": 0.9851670999778435,
+                    "token_ids": [
+                      29392,
+                      11,
+                      78010,
+                      11,
+                      323,
+                      2033,
+                      39270,
+                      525,
+                      2326,
+                      9023,
+                      16734,
+                      429,
+                      525,
+                      15148,
+                      5435,
+                      311
+                    ]
+                  },
+                  {
+                    "index": 3,
+                    "request_id": "chatcmpl-45112fd0fbdd47c591396266f91f45c9",
+                    "prompt_tokens": 55,
+                    "tokens": 16,
+                    "finish_reason": "length",
+                    "text": "Testing the correctness of a cache's ability to invalidate stale values involves several key steps",
+                    "ttft_s": 0.503753199998755,
+                    "completion_s": 0.9851146999862976,
+                    "token_ids": [
+                      16451,
+                      279,
+                      57323,
+                      315,
+                      264,
+                      6500,
+                      594,
+                      5726,
+                      311,
+                      39943,
+                      50351,
+                      2750,
+                      17601,
+                      3807,
+                      1376,
+                      7354
+                    ]
+                  }
+                ],
+                "aggregate_tps": 64.85801971284116,
+                "full_token_budget": true,
+                "ttft_p50_s": 0.5021840499830432,
+                "completion_p50_s": 0.9842532000038773,
+                "graph": {
+                  "captures": 0,
+                  "replays": 14,
+                  "greedy_replays": 14,
+                  "keys": {
+                    "4x64:greedy": 8,
+                    "4x128:greedy": 6
+                  },
+                  "fallbacks": {
+                    "prefill_or_mixed": 2,
+                    "context_padding_limit": 1
+                  },
+                  "registry_size": 4,
+                  "memory": {
+                    "allocated_mib": 1323.26953125,
+                    "reserved_mib": 1566.0,
+                    "peak_allocated_mib": 1491.2451171875,
+                    "peak_reserved_mib": 1726.0
+                  },
+                  "native_replays": 0,
+                  "greedy_rows": 55,
+                  "capture_audit": {
+                    "1x64:greedy": {
+                      "backend": "reference",
+                      "dispatch_delta": 0
+                    },
+                    "1x128:greedy": {
+                      "backend": "reference",
+                      "dispatch_delta": 0
+                    },
+                    "4x64:greedy": {
+                      "backend": "reference",
+                      "dispatch_delta": 0
+                    },
+                    "4x128:greedy": {
+                      "backend": "reference",
+                      "dispatch_delta": 0
+                    }
+                  }
+                }
+              },
+              {
+                "case": "holdout_short_c4",
+                "concurrency": 4,
+                "elapsed_s": 0.9321628999896348,
+                "requests": [
+                  {
+                    "index": 0,
+                    "request_id": "chatcmpl-9774676d1ad94cab838f298e8a6b14de",
+                    "prompt_tokens": 55,
+                    "tokens": 16,
+                    "finish_reason": "length",
+                    "text": "FIFO (First-In-First-Out) and LRU (Least Recently Used",
+                    "ttft_s": 0.16885920002823696,
+                    "completion_s": 0.9049233000259846,
+                    "token_ids": [
+                      37,
+                      25997,
+                      320,
+                      5338,
+                      31500,
+                      12,
+                      5338,
+                      84515,
+                      8,
+                      323,
+                      444,
+                      36003,
+                      320,
+                      81816,
+                      40996,
+                      12199
+                    ]
+                  },
+                  {
+                    "index": 1,
+                    "request_id": "chatcmpl-5ab58932bab44b20bc9118cbb1924edf",
+                    "prompt_tokens": 55,
+                    "tokens": 16,
+                    "finish_reason": "length",
+                    "text": "Cache locality is a fundamental concept in computer science, particularly in the context of data",
+                    "ttft_s": 0.4337082999991253,
+                    "completion_s": 0.9309438000200316,
+                    "token_ids": [
+                      8233,
+                      68087,
+                      374,
+                      264,
+                      15811,
+                      7286,
+                      304,
+                      6366,
+                      8038,
+                      11,
+                      7945,
+                      304,
+                      279,
+                      2266,
+                      315,
+                      821
+                    ]
+                  },
+                  {
+                    "index": 2,
+                    "request_id": "chatcmpl-3c8c7feb26fa454e8107ed5f7396a3d0",
+                    "prompt_tokens": 53,
+                    "tokens": 16,
+                    "finish_reason": "length",
+                    "text": "Capacity, concurrency, and response latency are three critical metrics that are closely related to",
+                    "ttft_s": 0.4336969999712892,
+                    "completion_s": 0.9308924999786541,
+                    "token_ids": [
+                      29392,
+                      11,
+                      78010,
+                      11,
+                      323,
+                      2033,
+                      39270,
+                      525,
+                      2326,
+                      9023,
+                      16734,
+                      429,
+                      525,
+                      15148,
+                      5435,
+                      311
+                    ]
+                  },
+                  {
+                    "index": 3,
+                    "request_id": "chatcmpl-85845f236a2748da9dcbe3dcaacb0a6b",
+                    "prompt_tokens": 55,
+                    "tokens": 16,
+                    "finish_reason": "length",
+                    "text": "Testing the correctness of a cache's ability to invalidate stale values involves several key steps",
+                    "ttft_s": 0.43367910000961274,
+                    "completion_s": 0.9286213000304997,
+                    "token_ids": [
+                      16451,
+                      279,
+                      57323,
+                      315,
+                      264,
+                      6500,
+                      594,
+                      5726,
+                      311,
+                      39943,
+                      50351,
+                      2750,
+                      17601,
+                      3807,
+                      1376,
+                      7354
+                    ]
+                  }
+                ],
+                "aggregate_tps": 68.65752756381063,
+                "full_token_budget": true,
+                "ttft_p50_s": 0.43368804999045096,
+                "completion_p50_s": 0.9297569000045769,
+                "graph": {
+                  "captures": 0,
+                  "replays": 14,
+                  "greedy_replays": 14,
+                  "keys": {
+                    "4x64:greedy": 8,
+                    "4x128:greedy": 6
+                  },
+                  "fallbacks": {
+                    "prefill_or_mixed": 2,
+                    "context_padding_limit": 1
+                  },
+                  "registry_size": 4,
+                  "memory": {
+                    "allocated_mib": 1323.26953125,
+                    "reserved_mib": 1566.0,
+                    "peak_allocated_mib": 1491.2451171875,
+                    "peak_reserved_mib": 1726.0
+                  },
+                  "native_replays": 0,
+                  "greedy_rows": 55,
+                  "capture_audit": {
+                    "1x64:greedy": {
+                      "backend": "reference",
+                      "dispatch_delta": 0
+                    },
+                    "1x128:greedy": {
+                      "backend": "reference",
+                      "dispatch_delta": 0
+                    },
+                    "4x64:greedy": {
+                      "backend": "reference",
+                      "dispatch_delta": 0
+                    },
+                    "4x128:greedy": {
+                      "backend": "reference",
+                      "dispatch_delta": 0
+                    }
+                  }
+                }
+              }
+            ],
+            "capture_excluded": [],
+            "complete": true
+          },
+          "original_long_c1": {
+            "warmup": {
+              "case": "original_long_c1",
+              "concurrency": 1,
+              "elapsed_s": 4.33814289997099,
+              "requests": [
+                {
+                  "index": 0,
+                  "request_id": "chatcmpl-df70e98a90dd460cbd1666760241124a",
+                  "prompt_tokens": 1155,
+                  "tokens": 16,
+                  "finish_reason": "length",
+                  "text": "Continuous Batching, GPU Memory Management, and Paged Attention are key concepts in",
+                  "ttft_s": 1.643498300050851,
+                  "completion_s": 4.337922700040508,
+                  "token_ids": [
+                    94780,
+                    425,
+                    31924,
+                    11,
+                    22670,
+                    13850,
+                    9551,
+                    11,
+                    323,
+                    393,
+                    3279,
+                    62020,
+                    525,
+                    1376,
+                    18940,
+                    304
+                  ]
+                }
+              ],
+              "aggregate_tps": 3.6882141434545637,
+              "full_token_budget": true,
+              "ttft_p50_s": 1.643498300050851,
+              "completion_p50_s": 4.337922700040508,
+              "graph": {
+                "captures": 0,
+                "replays": 0,
+                "greedy_replays": 0,
+                "keys": {},
+                "fallbacks": {
+                  "prefill_or_mixed": 10,
+                  "unsupported_context_length": 15
+                },
+                "registry_size": 4,
+                "memory": {
+                  "allocated_mib": 1323.26953125,
+                  "reserved_mib": 1588.0,
+                  "peak_allocated_mib": 1491.2451171875,
+                  "peak_reserved_mib": 1726.0
+                },
+                "native_replays": 0,
+                "greedy_rows": 0,
+                "capture_audit": {
+                  "1x64:greedy": {
+                    "backend": "reference",
+                    "dispatch_delta": 0
+                  },
+                  "1x128:greedy": {
+                    "backend": "reference",
+                    "dispatch_delta": 0
+                  },
+                  "4x64:greedy": {
+                    "backend": "reference",
+                    "dispatch_delta": 0
+                  },
+                  "4x128:greedy": {
+                    "backend": "reference",
+                    "dispatch_delta": 0
+                  }
+                }
+              }
+            },
+            "trials": [
+              {
+                "case": "original_long_c1",
+                "concurrency": 1,
+                "elapsed_s": 4.208996400004253,
+                "requests": [
+                  {
+                    "index": 0,
+                    "request_id": "chatcmpl-77df28f470814100a4f52d89aadad352",
+                    "prompt_tokens": 1155,
+                    "tokens": 16,
+                    "finish_reason": "length",
+                    "text": "Continuous Batching, GPU Memory Management, and Paged Attention are key concepts in",
+                    "ttft_s": 1.9676795999985188,
+                    "completion_s": 4.208706700010225,
+                    "token_ids": [
+                      94780,
+                      425,
+                      31924,
+                      11,
+                      22670,
+                      13850,
+                      9551,
+                      11,
+                      323,
+                      393,
+                      3279,
+                      62020,
+                      525,
+                      1376,
+                      18940,
+                      304
+                    ]
+                  }
+                ],
+                "aggregate_tps": 3.801381250880574,
+                "full_token_budget": true,
+                "ttft_p50_s": 1.9676795999985188,
+                "completion_p50_s": 4.208706700010225,
+                "graph": {
+                  "captures": 0,
+                  "replays": 0,
+                  "greedy_replays": 0,
+                  "keys": {},
+                  "fallbacks": {
+                    "prefill_or_mixed": 10,
+                    "unsupported_context_length": 15
+                  },
+                  "registry_size": 4,
+                  "memory": {
+                    "allocated_mib": 1323.26953125,
+                    "reserved_mib": 1588.0,
+                    "peak_allocated_mib": 1491.2451171875,
+                    "peak_reserved_mib": 1726.0
+                  },
+                  "native_replays": 0,
+                  "greedy_rows": 0,
+                  "capture_audit": {
+                    "1x64:greedy": {
+                      "backend": "reference",
+                      "dispatch_delta": 0
+                    },
+                    "1x128:greedy": {
+                      "backend": "reference",
+                      "dispatch_delta": 0
+                    },
+                    "4x64:greedy": {
+                      "backend": "reference",
+                      "dispatch_delta": 0
+                    },
+                    "4x128:greedy": {
+                      "backend": "reference",
+                      "dispatch_delta": 0
+                    }
+                  }
+                }
+              },
+              {
+                "case": "original_long_c1",
+                "concurrency": 1,
+                "elapsed_s": 3.9124268000014126,
+                "requests": [
+                  {
+                    "index": 0,
+                    "request_id": "chatcmpl-2ae935eaf14841a38fa473305d00c65f",
+                    "prompt_tokens": 1155,
+                    "tokens": 16,
+                    "finish_reason": "length",
+                    "text": "Continuous Batching, GPU Memory Management, and Paged Attention are key concepts in",
+                    "ttft_s": 1.6187993000494316,
+                    "completion_s": 3.912176800018642,
+                    "token_ids": [
+                      94780,
+                      425,
+                      31924,
+                      11,
+                      22670,
+                      13850,
+                      9551,
+                      11,
+                      323,
+                      393,
+                      3279,
+                      62020,
+                      525,
+                      1376,
+                      18940,
+                      304
+                    ]
+                  }
+                ],
+                "aggregate_tps": 4.089533381172582,
+                "full_token_budget": true,
+                "ttft_p50_s": 1.6187993000494316,
+                "completion_p50_s": 3.912176800018642,
+                "graph": {
+                  "captures": 0,
+                  "replays": 0,
+                  "greedy_replays": 0,
+                  "keys": {},
+                  "fallbacks": {
+                    "prefill_or_mixed": 10,
+                    "unsupported_context_length": 15
+                  },
+                  "registry_size": 4,
+                  "memory": {
+                    "allocated_mib": 1323.26953125,
+                    "reserved_mib": 1588.0,
+                    "peak_allocated_mib": 1491.2451171875,
+                    "peak_reserved_mib": 1726.0
+                  },
+                  "native_replays": 0,
+                  "greedy_rows": 0,
+                  "capture_audit": {
+                    "1x64:greedy": {
+                      "backend": "reference",
+                      "dispatch_delta": 0
+                    },
+                    "1x128:greedy": {
+                      "backend": "reference",
+                      "dispatch_delta": 0
+                    },
+                    "4x64:greedy": {
+                      "backend": "reference",
+                      "dispatch_delta": 0
+                    },
+                    "4x128:greedy": {
+                      "backend": "reference",
+                      "dispatch_delta": 0
+                    }
+                  }
+                }
+              }
+            ],
+            "capture_excluded": [],
+            "complete": true
+          },
+          "original_long_c4": {
+            "warmup": {
+              "case": "original_long_c4",
+              "concurrency": 4,
+              "elapsed_s": 7.550019299960695,
+              "requests": [
+                {
+                  "index": 0,
+                  "request_id": "chatcmpl-c5e99fab8d464ed4b772d24513a0606c",
+                  "prompt_tokens": 1155,
+                  "tokens": 16,
+                  "finish_reason": "length",
+                  "text": "Continuous Batching, GPU Memory Management, and Paged Attention are key concepts in",
+                  "ttft_s": 2.269185999990441,
+                  "completion_s": 5.830926700029522,
+                  "token_ids": [
+                    94780,
+                    425,
+                    31924,
+                    11,
+                    22670,
+                    13850,
+                    9551,
+                    11,
+                    323,
+                    393,
+                    3279,
+                    62020,
+                    525,
+                    1376,
+                    18940,
+                    304
+                  ]
+                },
+                {
+                  "index": 1,
+                  "request_id": "chatcmpl-8ea0445aa4bc44feb6e636e3085c0b6f",
+                  "prompt_tokens": 1155,
+                  "tokens": 16,
+                  "finish_reason": "length",
+                  "text": "Continuous Batching:\nContinuous Batching is a technique used in distributed systems to efficiently",
+                  "ttft_s": 2.5663454000023194,
+                  "completion_s": 5.994086100021377,
+                  "token_ids": [
+                    94780,
+                    425,
+                    31924,
+                    510,
+                    94780,
+                    425,
+                    31924,
+                    374,
+                    264,
+                    14762,
+                    1483,
+                    304,
+                    4237,
+                    5942,
+                    311,
+                    29720
+                  ]
+                },
+                {
+                  "index": 2,
+                  "request_id": "chatcmpl-86829fcb32cd4388b321cfcd7cf2a01f",
+                  "prompt_tokens": 1155,
+                  "tokens": 16,
+                  "finish_reason": "length",
+                  "text": "Continuous Batching, GPU Memory Management, and Paged Attention are key concepts in",
+                  "ttft_s": 4.690452800015919,
+                  "completion_s": 7.390255400037859,
+                  "token_ids": [
+                    94780,
+                    425,
+                    31924,
+                    11,
+                    22670,
+                    13850,
+                    9551,
+                    11,
+                    323,
+                    393,
+                    3279,
+                    62020,
+                    525,
+                    1376,
+                    18940,
+                    304
+                  ]
+                },
+                {
+                  "index": 3,
+                  "request_id": "chatcmpl-4fe5865499f34d0c9a836e24f612fe17",
+                  "prompt_tokens": 1155,
+                  "tokens": 16,
+                  "finish_reason": "length",
+                  "text": "Continuous Batching, GPU Memory Management, and Paged Attention are key concepts in",
+                  "ttft_s": 4.944272099994123,
+                  "completion_s": 7.548166699998546,
+                  "token_ids": [
+                    94780,
+                    425,
+                    31924,
+                    11,
+                    22670,
+                    13850,
+                    9551,
+                    11,
+                    323,
+                    393,
+                    3279,
+                    62020,
+                    525,
+                    1376,
+                    18940,
+                    304
+                  ]
+                }
+              ],
+              "aggregate_tps": 8.476799522927468,
+              "full_token_budget": true,
+              "ttft_p50_s": 3.628399100009119,
+              "completion_p50_s": 6.692170750029618,
+              "graph": {
+                "captures": 0,
+                "replays": 0,
+                "greedy_replays": 0,
+                "keys": {},
+                "fallbacks": {
+                  "prefill_or_mixed": 20,
+                  "unsupported_context_length": 15
+                },
+                "registry_size": 4,
+                "memory": {
+                  "allocated_mib": 1323.26953125,
+                  "reserved_mib": 1590.0,
+                  "peak_allocated_mib": 1491.2451171875,
+                  "peak_reserved_mib": 1726.0
+                },
+                "native_replays": 0,
+                "greedy_rows": 0,
+                "capture_audit": {
+                  "1x64:greedy": {
+                    "backend": "reference",
+                    "dispatch_delta": 0
+                  },
+                  "1x128:greedy": {
+                    "backend": "reference",
+                    "dispatch_delta": 0
+                  },
+                  "4x64:greedy": {
+                    "backend": "reference",
+                    "dispatch_delta": 0
+                  },
+                  "4x128:greedy": {
+                    "backend": "reference",
+                    "dispatch_delta": 0
+                  }
+                }
+              }
+            },
+            "trials": [
+              {
+                "case": "original_long_c4",
+                "concurrency": 4,
+                "elapsed_s": 7.466899499995634,
+                "requests": [
+                  {
+                    "index": 0,
+                    "request_id": "chatcmpl-83fc040e2cb04fd3b8046ee9408dd3dd",
+                    "prompt_tokens": 1155,
+                    "tokens": 16,
+                    "finish_reason": "length",
+                    "text": "Continuous Batching, GPU Memory Management, and Paged Attention are key concepts in",
+                    "ttft_s": 2.4414166000206023,
+                    "completion_s": 6.06019109999761,
+                    "token_ids": [
+                      94780,
+                      425,
+                      31924,
+                      11,
+                      22670,
+                      13850,
+                      9551,
+                      11,
+                      323,
+                      393,
+                      3279,
+                      62020,
+                      525,
+                      1376,
+                      18940,
+                      304
+                    ]
+                  },
+                  {
+                    "index": 1,
+                    "request_id": "chatcmpl-5004b6164dd44fd19086f2bf142d8583",
+                    "prompt_tokens": 1155,
+                    "tokens": 16,
+                    "finish_reason": "length",
+                    "text": "Continuous Batching:\nContinuous Batching is a technique used in distributed systems to efficiently",
+                    "ttft_s": 2.444039799971506,
+                    "completion_s": 6.060788000002503,
+                    "token_ids": [
+                      94780,
+                      425,
+                      31924,
+                      510,
+                      94780,
+                      425,
+                      31924,
+                      374,
+                      264,
+                      14762,
+                      1483,
+                      304,
+                      4237,
+                      5942,
+                      311,
+                      29720
+                    ]
+                  },
+                  {
+                    "index": 2,
+                    "request_id": "chatcmpl-4055d4a8e9ba42ddbe121e042db73b6c",
+                    "prompt_tokens": 1155,
+                    "tokens": 16,
+                    "finish_reason": "length",
+                    "text": "Continuous Batching, GPU Memory Management, and Paged Attention are key concepts in",
+                    "ttft_s": 5.047388400009368,
+                    "completion_s": 7.465686800016556,
+                    "token_ids": [
+                      94780,
+                      425,
+                      31924,
+                      11,
+                      22670,
+                      13850,
+                      9551,
+                      11,
+                      323,
+                      393,
+                      3279,
+                      62020,
+                      525,
+                      1376,
+                      18940,
+                      304
+                    ]
+                  },
+                  {
+                    "index": 3,
+                    "request_id": "chatcmpl-e0ab64ea17484596badaa3f2445ec35d",
+                    "prompt_tokens": 1155,
+                    "tokens": 16,
+                    "finish_reason": "length",
+                    "text": "Continuous Batching:\nContinuous Batching is a technique used in data processing and machine",
+                    "ttft_s": 5.042299799970351,
+                    "completion_s": 7.463080399960745,
+                    "token_ids": [
+                      94780,
+                      425,
+                      31924,
+                      510,
+                      94780,
+                      425,
+                      31924,
+                      374,
+                      264,
+                      14762,
+                      1483,
+                      304,
+                      821,
+                      8692,
+                      323,
+                      5662
+                    ]
+                  }
+                ],
+                "aggregate_tps": 8.571161296604759,
+                "full_token_budget": true,
+                "ttft_p50_s": 3.7431697999709286,
+                "completion_p50_s": 6.761934199981624,
+                "graph": {
+                  "captures": 0,
+                  "replays": 0,
+                  "greedy_replays": 0,
+                  "keys": {},
+                  "fallbacks": {
+                    "prefill_or_mixed": 19,
+                    "unsupported_context_length": 15
+                  },
+                  "registry_size": 4,
+                  "memory": {
+                    "allocated_mib": 1323.26953125,
+                    "reserved_mib": 1590.0,
+                    "peak_allocated_mib": 1491.2451171875,
+                    "peak_reserved_mib": 1726.0
+                  },
+                  "native_replays": 0,
+                  "greedy_rows": 0,
+                  "capture_audit": {
+                    "1x64:greedy": {
+                      "backend": "reference",
+                      "dispatch_delta": 0
+                    },
+                    "1x128:greedy": {
+                      "backend": "reference",
+                      "dispatch_delta": 0
+                    },
+                    "4x64:greedy": {
+                      "backend": "reference",
+                      "dispatch_delta": 0
+                    },
+                    "4x128:greedy": {
+                      "backend": "reference",
+                      "dispatch_delta": 0
+                    }
+                  }
+                }
+              },
+              {
+                "case": "original_long_c4",
+                "concurrency": 4,
+                "elapsed_s": 8.63311909994809,
+                "requests": [
+                  {
+                    "index": 0,
+                    "request_id": "chatcmpl-374c32c92c14497c9e96a1a39f7e04eb",
+                    "prompt_tokens": 1155,
+                    "tokens": 16,
+                    "finish_reason": "length",
+                    "text": "Continuous Batching, GPU Memory Management, and Paged Attention are key concepts in",
+                    "ttft_s": 2.391142199980095,
+                    "completion_s": 6.494527800008655,
+                    "token_ids": [
+                      94780,
+                      425,
+                      31924,
+                      11,
+                      22670,
+                      13850,
+                      9551,
+                      11,
+                      323,
+                      393,
+                      3279,
+                      62020,
+                      525,
+                      1376,
+                      18940,
+                      304
+                    ]
+                  },
+                  {
+                    "index": 1,
+                    "request_id": "chatcmpl-85c0647b10eb4944b67c3a32e8be5daa",
+                    "prompt_tokens": 1155,
+                    "tokens": 16,
+                    "finish_reason": "length",
+                    "text": "Continuous Batching:\nContinuous Batching is a technique used in distributed systems to efficiently",
+                    "ttft_s": 2.698765799985267,
+                    "completion_s": 6.726684900000691,
+                    "token_ids": [
+                      94780,
+                      425,
+                      31924,
+                      510,
+                      94780,
+                      425,
+                      31924,
+                      374,
+                      264,
+                      14762,
+                      1483,
+                      304,
+                      4237,
+                      5942,
+                      311,
+                      29720
+                    ]
+                  },
+                  {
+                    "index": 2,
+                    "request_id": "chatcmpl-ae2651ad85304c068fa444ffa3094d72",
+                    "prompt_tokens": 1155,
+                    "tokens": 16,
+                    "finish_reason": "length",
+                    "text": "Continuous Batching, GPU Memory Management, and Paged Attention are key concepts in",
+                    "ttft_s": 5.414138799998909,
+                    "completion_s": 8.631870399985928,
+                    "token_ids": [
+                      94780,
+                      425,
+                      31924,
+                      11,
+                      22670,
+                      13850,
+                      9551,
+                      11,
+                      323,
+                      393,
+                      3279,
+                      62020,
+                      525,
+                      1376,
+                      18940,
+                      304
+                    ]
+                  },
+                  {
+                    "index": 3,
+                    "request_id": "chatcmpl-98756cff4b9e461daa3389878f589151",
+                    "prompt_tokens": 1155,
+                    "tokens": 16,
+                    "finish_reason": "length",
+                    "text": "Continuous Batching, GPU Memory Management, and Paged Attention are key concepts in",
+                    "ttft_s": 5.12021950003691,
+                    "completion_s": 8.40085940004792,
+                    "token_ids": [
+                      94780,
+                      425,
+                      31924,
+                      11,
+                      22670,
+                      13850,
+                      9551,
+                      11,
+                      323,
+                      393,
+                      3279,
+                      62020,
+                      525,
+                      1376,
+                      18940,
+                      304
+                    ]
+                  }
+                ],
+                "aggregate_tps": 7.413311372060745,
+                "full_token_budget": true,
+                "ttft_p50_s": 3.9094926500110887,
+                "completion_p50_s": 7.563772150024306,
+                "graph": {
+                  "captures": 0,
+                  "replays": 0,
+                  "greedy_replays": 0,
+                  "keys": {},
+                  "fallbacks": {
+                    "prefill_or_mixed": 20,
+                    "unsupported_context_length": 15
+                  },
+                  "registry_size": 4,
+                  "memory": {
+                    "allocated_mib": 1323.26953125,
+                    "reserved_mib": 1590.0,
+                    "peak_allocated_mib": 1491.2451171875,
+                    "peak_reserved_mib": 1726.0
+                  },
+                  "native_replays": 0,
+                  "greedy_rows": 0,
+                  "capture_audit": {
+                    "1x64:greedy": {
+                      "backend": "reference",
+                      "dispatch_delta": 0
+                    },
+                    "1x128:greedy": {
+                      "backend": "reference",
+                      "dispatch_delta": 0
+                    },
+                    "4x64:greedy": {
+                      "backend": "reference",
+                      "dispatch_delta": 0
+                    },
+                    "4x128:greedy": {
+                      "backend": "reference",
+                      "dispatch_delta": 0
+                    }
+                  }
+                }
+              }
+            ],
+            "capture_excluded": [],
+            "complete": true
+          },
+          "holdout_mixed_c4": {
+            "warmup": {
+              "case": "holdout_mixed_c4",
+              "concurrency": 4,
+              "elapsed_s": 6.314844899985474,
+              "requests": [
+                {
+                  "index": 0,
+                  "request_id": "chatcmpl-f05fc46568354bdc883b6883ec3be7f4",
+                  "prompt_tokens": 55,
+                  "tokens": 16,
+                  "finish_reason": "length",
+                  "text": "FIFO (First-In-First-Out) and LRU (Least Recently Used",
+                  "ttft_s": 0.2537203000392765,
+                  "completion_s": 4.6358823000337,
+                  "token_ids": [
+                    37,
+                    25997,
+                    320,
+                    5338,
+                    31500,
+                    12,
+                    5338,
+                    84515,
+                    8,
+                    323,
+                    444,
+                    36003,
+                    320,
+                    81816,
+                    40996,
+                    12199
+                  ]
+                },
+                {
+                  "index": 1,
+                  "request_id": "chatcmpl-00de131c92a2430b96a1908349319f8d",
+                  "prompt_tokens": 1202,
+                  "tokens": 16,
+                  "finish_reason": "length",
+                  "text": "Cache locality refers to the physical proximity of data to the processor. In other words",
+                  "ttft_s": 3.1506456999923103,
+                  "completion_s": 6.313775199989323,
+                  "token_ids": [
+                    8233,
+                    68087,
+                    19257,
+                    311,
+                    279,
+                    6961,
+                    36743,
+                    315,
+                    821,
+                    311,
+                    279,
+                    17654,
+                    13,
+                    758,
+                    1008,
+                    4244
+                  ]
+                },
+                {
+                  "index": 2,
+                  "request_id": "chatcmpl-4a2f95dfea974213afb6ef134874ac4e",
+                  "prompt_tokens": 832,
+                  "tokens": 16,
+                  "finish_reason": "length",
+                  "text": "Capacity, concurrency, and response latency are three critical factors that significantly impact the performance",
+                  "ttft_s": 2.576949500013143,
+                  "completion_s": 6.023970999987796,
+                  "token_ids": [
+                    29392,
+                    11,
+                    78010,
+                    11,
+                    323,
+                    2033,
+                    39270,
+                    525,
+                    2326,
+                    9023,
+                    9363,
+                    429,
+                    11941,
+                    5421,
+                    279,
+                    5068
+                  ]
+                },
+                {
+                  "index": 3,
+                  "request_id": "chatcmpl-1925d268cd7c4ca29758ac90d6304782",
+                  "prompt_tokens": 55,
+                  "tokens": 16,
+                  "finish_reason": "length",
+                  "text": "Testing the correctness of a cache's ability to invalidate stale values involves several key steps",
+                  "ttft_s": 0.586122400010936,
+                  "completion_s": 4.833180900022853,
+                  "token_ids": [
+                    16451,
+                    279,
+                    57323,
+                    315,
+                    264,
+                    6500,
+                    594,
+                    5726,
+                    311,
+                    39943,
+                    50351,
+                    2750,
+                    17601,
+                    3807,
+                    1376,
+                    7354
+                  ]
+                }
+              ],
+              "aggregate_tps": 10.134849076047335,
+              "full_token_budget": true,
+              "ttft_p50_s": 1.5815359500120394,
+              "completion_p50_s": 5.428575950005325,
+              "graph": {
+                "captures": 0,
+                "replays": 0,
+                "greedy_replays": 0,
+                "keys": {},
+                "fallbacks": {
+                  "prefill_or_mixed": 11,
+                  "unsupported_context_length": 15
+                },
+                "registry_size": 4,
+                "memory": {
+                  "allocated_mib": 1323.26953125,
+                  "reserved_mib": 1590.0,
+                  "peak_allocated_mib": 1491.2451171875,
+                  "peak_reserved_mib": 1726.0
+                },
+                "native_replays": 0,
+                "greedy_rows": 0,
+                "capture_audit": {
+                  "1x64:greedy": {
+                    "backend": "reference",
+                    "dispatch_delta": 0
+                  },
+                  "1x128:greedy": {
+                    "backend": "reference",
+                    "dispatch_delta": 0
+                  },
+                  "4x64:greedy": {
+                    "backend": "reference",
+                    "dispatch_delta": 0
+                  },
+                  "4x128:greedy": {
+                    "backend": "reference",
+                    "dispatch_delta": 0
+                  }
+                }
+              }
+            },
+            "trials": [
+              {
+                "case": "holdout_mixed_c4",
+                "concurrency": 4,
+                "elapsed_s": 5.95299109996995,
+                "requests": [
+                  {
+                    "index": 0,
+                    "request_id": "chatcmpl-0bd21355eb5046f2ab83b3fe37ba80c5",
+                    "prompt_tokens": 55,
+                    "tokens": 16,
+                    "finish_reason": "length",
+                    "text": "FIFO (First-In-First-Out) and LRU (Least Recently Used",
+                    "ttft_s": 0.17533419997198507,
+                    "completion_s": 4.361634699977003,
+                    "token_ids": [
+                      37,
+                      25997,
+                      320,
+                      5338,
+                      31500,
+                      12,
+                      5338,
+                      84515,
+                      8,
+                      323,
+                      444,
+                      36003,
+                      320,
+                      81816,
+                      40996,
+                      12199
+                    ]
+                  },
+                  {
+                    "index": 1,
+                    "request_id": "chatcmpl-054207518b794233a88f40d1a3d08c2a",
+                    "prompt_tokens": 1202,
+                    "tokens": 16,
+                    "finish_reason": "length",
+                    "text": "Cache locality refers to the physical proximity of data to the processor. In other words",
+                    "ttft_s": 3.1105052000493743,
+                    "completion_s": 5.952256500022486,
+                    "token_ids": [
+                      8233,
+                      68087,
+                      19257,
+                      311,
+                      279,
+                      6961,
+                      36743,
+                      315,
+                      821,
+                      311,
+                      279,
+                      17654,
+                      13,
+                      758,
+                      1008,
+                      4244
+                    ]
+                  },
+                  {
+                    "index": 2,
+                    "request_id": "chatcmpl-736497f96a034e7b90e3ffaee7520a89",
+                    "prompt_tokens": 832,
+                    "tokens": 16,
+                    "finish_reason": "length",
+                    "text": "Capacity, concurrency, and response latency are three critical factors that significantly impact the performance",
+                    "ttft_s": 2.5528761000023223,
+                    "completion_s": 5.5799472000217065,
+                    "token_ids": [
+                      29392,
+                      11,
+                      78010,
+                      11,
+                      323,
+                      2033,
+                      39270,
+                      525,
+                      2326,
+                      9023,
+                      9363,
+                      429,
+                      11941,
+                      5421,
+                      279,
+                      5068
+                    ]
+                  },
+                  {
+                    "index": 3,
+                    "request_id": "chatcmpl-8d70325285ce4705abef278717a57013",
+                    "prompt_tokens": 55,
+                    "tokens": 16,
+                    "finish_reason": "length",
+                    "text": "Testing the correctness of a cache's ability to invalidate stale values involves several key steps",
+                    "ttft_s": 0.4561775000183843,
+                    "completion_s": 4.513213300029747,
+                    "token_ids": [
+                      16451,
+                      279,
+                      57323,
+                      315,
+                      264,
+                      6500,
+                      594,
+                      5726,
+                      311,
+                      39943,
+                      50351,
+                      2750,
+                      17601,
+                      3807,
+                      1376,
+                      7354
+                    ]
+                  }
+                ],
+                "aggregate_tps": 10.75089798140687,
+                "full_token_budget": true,
+                "ttft_p50_s": 1.5045268000103533,
+                "completion_p50_s": 5.046580250025727,
+                "graph": {
+                  "captures": 0,
+                  "replays": 0,
+                  "greedy_replays": 0,
+                  "keys": {},
+                  "fallbacks": {
+                    "prefill_or_mixed": 11,
+                    "unsupported_context_length": 15
+                  },
+                  "registry_size": 4,
+                  "memory": {
+                    "allocated_mib": 1323.26953125,
+                    "reserved_mib": 1590.0,
+                    "peak_allocated_mib": 1491.2451171875,
+                    "peak_reserved_mib": 1726.0
+                  },
+                  "native_replays": 0,
+                  "greedy_rows": 0,
+                  "capture_audit": {
+                    "1x64:greedy": {
+                      "backend": "reference",
+                      "dispatch_delta": 0
+                    },
+                    "1x128:greedy": {
+                      "backend": "reference",
+                      "dispatch_delta": 0
+                    },
+                    "4x64:greedy": {
+                      "backend": "reference",
+                      "dispatch_delta": 0
+                    },
+                    "4x128:greedy": {
+                      "backend": "reference",
+                      "dispatch_delta": 0
+                    }
+                  }
+                }
+              },
+              {
+                "case": "holdout_mixed_c4",
+                "concurrency": 4,
+                "elapsed_s": 6.488245200016536,
+                "requests": [
+                  {
+                    "index": 0,
+                    "request_id": "chatcmpl-3267114deff141bd996b49aad25da3a7",
+                    "prompt_tokens": 55,
+                    "tokens": 16,
+                    "finish_reason": "length",
+                    "text": "FIFO (First-In-First-Out) and LRU (Least Recently Used",
+                    "ttft_s": 0.18780840002000332,
+                    "completion_s": 4.69578010000987,
+                    "token_ids": [
+                      37,
+                      25997,
+                      320,
+                      5338,
+                      31500,
+                      12,
+                      5338,
+                      84515,
+                      8,
+                      323,
+                      444,
+                      36003,
+                      320,
+                      81816,
+                      40996,
+                      12199
+                    ]
+                  },
+                  {
+                    "index": 1,
+                    "request_id": "chatcmpl-5daa71ef85674506951449bf62c4b7ae",
+                    "prompt_tokens": 1202,
+                    "tokens": 16,
+                    "finish_reason": "length",
+                    "text": "Cache locality refers to the physical proximity of data to the processor. In other words",
+                    "ttft_s": 3.221105400007218,
+                    "completion_s": 6.487542400020175,
+                    "token_ids": [
+                      8233,
+                      68087,
+                      19257,
+                      311,
+                      279,
+                      6961,
+                      36743,
+                      315,
+                      821,
+                      311,
+                      279,
+                      17654,
+                      13,
+                      758,
+                      1008,
+                      4244
+                    ]
+                  },
+                  {
+                    "index": 2,
+                    "request_id": "chatcmpl-4be84e3bee2a41138d85fad0230cf5e9",
+                    "prompt_tokens": 832,
+                    "tokens": 16,
+                    "finish_reason": "length",
+                    "text": "Capacity, concurrency, and response latency are three critical factors that significantly impact the performance",
+                    "ttft_s": 2.400737200048752,
+                    "completion_s": 5.977668200037442,
+                    "token_ids": [
+                      29392,
+                      11,
+                      78010,
+                      11,
+                      323,
+                      2033,
+                      39270,
+                      525,
+                      2326,
+                      9023,
+                      9363,
+                      429,
+                      11941,
+                      5421,
+                      279,
+                      5068
+                    ]
+                  },
+                  {
+                    "index": 3,
+                    "request_id": "chatcmpl-1867171ac5914ed48fb8a05e88e10ac2",
+                    "prompt_tokens": 55,
+                    "tokens": 16,
+                    "finish_reason": "length",
+                    "text": "Testing the correctness of a cache's ability to invalidate stale values involves several key steps",
+                    "ttft_s": 0.4664523000246845,
+                    "completion_s": 4.900808000005782,
+                    "token_ids": [
+                      16451,
+                      279,
+                      57323,
+                      315,
+                      264,
+                      6500,
+                      594,
+                      5726,
+                      311,
+                      39943,
+                      50351,
+                      2750,
+                      17601,
+                      3807,
+                      1376,
+                      7354
+                    ]
+                  }
+                ],
+                "aggregate_tps": 9.86399219311824,
+                "full_token_budget": true,
+                "ttft_p50_s": 1.4335947500367183,
+                "completion_p50_s": 5.439238100021612,
+                "graph": {
+                  "captures": 0,
+                  "replays": 0,
+                  "greedy_replays": 0,
+                  "keys": {},
+                  "fallbacks": {
+                    "prefill_or_mixed": 11,
+                    "unsupported_context_length": 15
+                  },
+                  "registry_size": 4,
+                  "memory": {
+                    "allocated_mib": 1323.26953125,
+                    "reserved_mib": 1590.0,
+                    "peak_allocated_mib": 1491.2451171875,
+                    "peak_reserved_mib": 1726.0
+                  },
+                  "native_replays": 0,
+                  "greedy_rows": 0,
+                  "capture_audit": {
+                    "1x64:greedy": {
+                      "backend": "reference",
+                      "dispatch_delta": 0
+                    },
+                    "1x128:greedy": {
+                      "backend": "reference",
+                      "dispatch_delta": 0
+                    },
+                    "4x64:greedy": {
+                      "backend": "reference",
+                      "dispatch_delta": 0
+                    },
+                    "4x128:greedy": {
+                      "backend": "reference",
+                      "dispatch_delta": 0
+                    }
+                  }
+                }
+              }
+            ],
+            "capture_excluded": [],
+            "complete": true
+          }
+        }
+      }
+    },
+    "3b": {
+      "profile": "streaming_int4_legacy_attention_fp16_kv",
+      "graph_limit": 2048,
+      "preflight_pass": true,
+      "summary": {
+        "short_c1": {
+          "repeat_parity": true,
+          "exact_token_ids": false,
+          "full_token_budget": true,
+          "capture_free": true,
+          "complete": true,
+          "timing_comparable": true,
+          "successful": 2,
+          "total_output_tokens": 32,
+          "graph_replays": 30,
+          "aggregate_tps": 31.165059349286267,
+          "ttft_p50_s": 0.24681010001222603,
+          "completion_p50_s": 0.5144933999981731,
+          "peak_allocated_mib": 2532.9609375,
+          "peak_reserved_mib": 2728.0
+        },
+        "long_c1": {
+          "repeat_parity": true,
+          "exact_token_ids": false,
+          "full_token_budget": true,
+          "capture_free": true,
+          "complete": true,
+          "timing_comparable": true,
+          "successful": 2,
+          "total_output_tokens": 32,
+          "graph_replays": 30,
+          "aggregate_tps": 6.0100446878627425,
+          "ttft_p50_s": 2.3720136000192724,
+          "completion_p50_s": 2.664782550011296,
+          "peak_allocated_mib": 2532.9609375,
+          "peak_reserved_mib": 2728.0
+        },
+        "long_c4": {
+          "repeat_parity": true,
+          "exact_token_ids": false,
+          "full_token_budget": true,
+          "capture_free": true,
+          "complete": true,
+          "timing_comparable": true,
+          "successful": 8,
+          "total_output_tokens": 128,
+          "graph_replays": 30,
+          "aggregate_tps": 7.692949163326299,
+          "ttft_p50_s": 5.873614299984183,
+          "completion_p50_s": 8.169619899999816,
+          "peak_allocated_mib": 2532.9609375,
+          "peak_reserved_mib": 2728.0
+        }
+      },
+      "arm": {
+        "model": "models/qwen-3b",
+        "name": "qwen2.5-3b",
+        "precision": "legacy",
+        "limit": 2048,
+        "startup_s": 53.0533816999523,
+        "preflight": {
+          "model": "models/qwen-3b",
+          "precision": "legacy",
+          "prompt_tokens": 1155,
+          "result": {
+            "passed": true,
+            "degenerate_repetition": false,
+            "tokens": [
+              [
+                95456,
+                11,
+                1077,
+                594,
+                81745,
+                1119,
+                279,
+                10916
+              ]
+            ],
+            "texts": [
+              "Certainly, let's delve into the technical"
+            ],
+            "elapsed_s": 4.497826500039082,
+            "peak_allocated_mib": 2532.9609375
+          },
+          "graph": {
+            "captures": 1,
+            "greedy_replays": 0,
+            "greedy_rows": 0,
+            "cloned_output_bytes": 2127104,
+            "metadata_reuse_enabled": true,
+            "metadata_reuse_updates": 6,
+            "max_context_padding_ratio": 2.0,
+            "context_buckets": [
+              64,
+              128,
+              256,
+              512,
+              1024,
+              2048
+            ],
+            "long_graph_max_batch": 4,
+            "registry_capacity": 8,
+            "registry_size": 1,
+            "fallback_reasons": {
+              "prefill_or_mixed": 10
+            },
+            "replays_by_key": {
+              "1x2048": 7
+            },
+            "registry_misses_by_key": {},
+            "profile_enabled": false,
+            "host_timing_ms": {},
+            "memory_at_init": {
+              "allocated_mib": 2316.96142578125,
+              "reserved_mib": 2702.0,
+              "peak_allocated_mib": 2532.9609375,
+              "peak_reserved_mib": 2702.0
+            },
+            "memory_current": {
+              "allocated_mib": 2317.287109375,
+              "reserved_mib": 2420.0,
+              "peak_allocated_mib": 2532.9609375,
+              "peak_reserved_mib": 2728.0
+            },
+            "capture_memory": {
+              "1x2048": {
+                "before": {
+                  "allocated_mib": 2317.2802734375,
+                  "reserved_mib": 2704.0,
+                  "peak_allocated_mib": 2532.9609375,
+                  "peak_reserved_mib": 2704.0
+                },
+                "after": {
+                  "allocated_mib": 2317.60595703125,
+                  "reserved_mib": 2420.0,
+                  "peak_allocated_mib": 2532.9609375,
+                  "peak_reserved_mib": 2728.0
+                }
+              }
+            },
+            "padded_enabled": true,
+            "padded_replays": 0,
+            "real_rows": 7,
+            "padding_rows": 0,
+            "scratch_slots": 32,
+            "scratch_memory_mib": 1.125,
+            "replays": 7,
+            "fallbacks": 10,
+            "capture_ms": 599.4519999949262,
+            "keys": [
+              "1x2048"
+            ]
+          },
+          "gpu": "NVIDIA GeForce RTX 3060 Laptop GPU",
+          "torch": "2.15.0+cu132"
+        },
+        "cases": {
+          "short_c1": {
+            "warmup": {
+              "case": "short_c1",
+              "concurrency": 1,
+              "elapsed_s": 1.8207803000113927,
+              "requests": [
+                {
+                  "index": 0,
+                  "tokens": 16,
+                  "prompt_tokens": 55,
+                  "finish_reason": "length",
+                  "text": "Certainly! Below is a detailed technical explanation of continuous batching, GPU memory management,",
+                  "ttft_s": 0.2815720000071451,
+                  "completion_s": 1.8205567999975756
+                }
+              ],
+              "aggregate_tps": 8.787441296404563,
+              "total_tokens": 16,
+              "full_token_budget": true,
+              "ttft_p50_s": 0.2815720000071451,
+              "completion_p50_s": 1.8205567999975756,
+              "graph": {
+                "captures": 2,
+                "replays": 15,
+                "greedy_replays": 15,
+                "keys": {
+                  "1x64:greedy": 9,
+                  "1x128:greedy": 6
+                },
+                "fallbacks": {
+                  "prefill_or_mixed": 1
+                },
+                "registry_size": 3,
+                "memory": {
+                  "allocated_mib": 2317.296875,
+                  "reserved_mib": 2464.0,
+                  "peak_allocated_mib": 2532.9609375,
+                  "peak_reserved_mib": 2728.0
+                }
+              }
+            },
+            "trials": [
+              {
+                "case": "short_c1",
+                "concurrency": 1,
+                "elapsed_s": 0.4878961000358686,
+                "requests": [
+                  {
+                    "index": 0,
+                    "tokens": 16,
+                    "prompt_tokens": 55,
+                    "finish_reason": "length",
+                    "text": "Certainly! Below is a detailed technical explanation of continuous batching, GPU memory management,",
+                    "ttft_s": 0.21785559999989346,
+                    "completion_s": 0.48759889998473227
+                  }
+                ],
+                "aggregate_tps": 32.79386738041917,
+                "total_tokens": 16,
+                "full_token_budget": true,
+                "ttft_p50_s": 0.21785559999989346,
+                "completion_p50_s": 0.48759889998473227,
+                "graph": {
+                  "captures": 0,
+                  "replays": 15,
+                  "greedy_replays": 15,
+                  "keys": {
+                    "1x64:greedy": 9,
+                    "1x128:greedy": 6
+                  },
+                  "fallbacks": {
+                    "prefill_or_mixed": 1
+                  },
+                  "registry_size": 3,
+                  "memory": {
+                    "allocated_mib": 2317.296875,
+                    "reserved_mib": 2466.0,
+                    "peak_allocated_mib": 2532.9609375,
+                    "peak_reserved_mib": 2728.0
+                  }
+                }
+              },
+              {
+                "case": "short_c1",
+                "concurrency": 1,
+                "elapsed_s": 0.5417071999981999,
+                "requests": [
+                  {
+                    "index": 0,
+                    "tokens": 16,
+                    "prompt_tokens": 55,
+                    "finish_reason": "length",
+                    "text": "Certainly! Below is a detailed technical explanation of continuous batching, GPU memory management,",
+                    "ttft_s": 0.2757646000245586,
+                    "completion_s": 0.541387900011614
+                  }
+                ],
+                "aggregate_tps": 29.53625131815336,
+                "total_tokens": 16,
+                "full_token_budget": true,
+                "ttft_p50_s": 0.2757646000245586,
+                "completion_p50_s": 0.541387900011614,
+                "graph": {
+                  "captures": 0,
+                  "replays": 15,
+                  "greedy_replays": 15,
+                  "keys": {
+                    "1x64:greedy": 9,
+                    "1x128:greedy": 6
+                  },
+                  "fallbacks": {
+                    "prefill_or_mixed": 1
+                  },
+                  "registry_size": 3,
+                  "memory": {
+                    "allocated_mib": 2317.296875,
+                    "reserved_mib": 2466.0,
+                    "peak_allocated_mib": 2532.9609375,
+                    "peak_reserved_mib": 2728.0
+                  }
+                }
+              }
+            ],
+            "capture_excluded": [],
+            "complete": true
+          },
+          "long_c1": {
+            "warmup": {
+              "case": "long_c1",
+              "concurrency": 1,
+              "elapsed_s": 3.320438699971419,
+              "requests": [
+                {
+                  "index": 0,
+                  "tokens": 16,
+                  "prompt_tokens": 1155,
+                  "finish_reason": "length",
+                  "text": "Certainly, let's delve into the technical details of continuous batching, GPU memory management",
+                  "ttft_s": 2.580707799992524,
+                  "completion_s": 3.3201939999707974
+                }
+              ],
+              "aggregate_tps": 4.818640380302074,
+              "total_tokens": 16,
+              "full_token_budget": true,
+              "ttft_p50_s": 2.580707799992524,
+              "completion_p50_s": 3.3201939999707974,
+              "graph": {
+                "captures": 1,
+                "replays": 15,
+                "greedy_replays": 15,
+                "keys": {
+                  "1x2048:greedy": 15
+                },
+                "fallbacks": {
+                  "prefill_or_mixed": 10
+                },
+                "registry_size": 4,
+                "memory": {
+                  "allocated_mib": 2317.3330078125,
+                  "reserved_mib": 2488.0,
+                  "peak_allocated_mib": 2532.9609375,
+                  "peak_reserved_mib": 2728.0
+                }
+              }
+            },
+            "trials": [
+              {
+                "case": "long_c1",
+                "concurrency": 1,
+                "elapsed_s": 2.578747800027486,
+                "requests": [
+                  {
+                    "index": 0,
+                    "tokens": 16,
+                    "prompt_tokens": 1155,
+                    "finish_reason": "length",
+                    "text": "Certainly, let's delve into the technical details of continuous batching, GPU memory management",
+                    "ttft_s": 2.281474800023716,
+                    "completion_s": 2.5785086000105366
+                  }
+                ],
+                "aggregate_tps": 6.2045617643685285,
+                "total_tokens": 16,
+                "full_token_budget": true,
+                "ttft_p50_s": 2.281474800023716,
+                "completion_p50_s": 2.5785086000105366,
+                "graph": {
+                  "captures": 0,
+                  "replays": 15,
+                  "greedy_replays": 15,
+                  "keys": {
+                    "1x2048:greedy": 15
+                  },
+                  "fallbacks": {
+                    "prefill_or_mixed": 10
+                  },
+                  "registry_size": 4,
+                  "memory": {
+                    "allocated_mib": 2317.3330078125,
+                    "reserved_mib": 2494.0,
+                    "peak_allocated_mib": 2532.9609375,
+                    "peak_reserved_mib": 2728.0
+                  }
+                }
+              },
+              {
+                "case": "long_c1",
+                "concurrency": 1,
+                "elapsed_s": 2.7512551000108942,
+                "requests": [
+                  {
+                    "index": 0,
+                    "tokens": 16,
+                    "prompt_tokens": 1155,
+                    "finish_reason": "length",
+                    "text": "Certainly, let's delve into the technical details of continuous batching, GPU memory management",
+                    "ttft_s": 2.462552400014829,
+                    "completion_s": 2.751056500012055
+                  }
+                ],
+                "aggregate_tps": 5.8155276113569565,
+                "total_tokens": 16,
+                "full_token_budget": true,
+                "ttft_p50_s": 2.462552400014829,
+                "completion_p50_s": 2.751056500012055,
+                "graph": {
+                  "captures": 0,
+                  "replays": 15,
+                  "greedy_replays": 15,
+                  "keys": {
+                    "1x2048:greedy": 15
+                  },
+                  "fallbacks": {
+                    "prefill_or_mixed": 10
+                  },
+                  "registry_size": 4,
+                  "memory": {
+                    "allocated_mib": 2317.3330078125,
+                    "reserved_mib": 2494.0,
+                    "peak_allocated_mib": 2532.9609375,
+                    "peak_reserved_mib": 2728.0
+                  }
+                }
+              }
+            ],
+            "capture_excluded": [],
+            "complete": true
+          },
+          "long_c4": {
+            "warmup": {
+              "case": "long_c4",
+              "concurrency": 4,
+              "elapsed_s": 9.326171300024725,
+              "requests": [
+                {
+                  "index": 0,
+                  "tokens": 16,
+                  "prompt_tokens": 1155,
+                  "finish_reason": "length",
+                  "text": "Certainly, let's delve into the technical details of continuous batching, GPU memory management",
+                  "ttft_s": 3.8478231000481173,
+                  "completion_s": 8.51352170004975
+                },
+                {
+                  "index": 1,
+                  "tokens": 16,
+                  "prompt_tokens": 1155,
+                  "finish_reason": "length",
+                  "text": "Certainly, let's delve into the technical details of continuous batching, GPU memory management",
+                  "ttft_s": 4.2646112000220455,
+                  "completion_s": 8.561061199987307
+                },
+                {
+                  "index": 2,
+                  "tokens": 16,
+                  "prompt_tokens": 1155,
+                  "finish_reason": "length",
+                  "text": "Certainly, let's delve into the technical details of continuous batching, GPU memory management",
+                  "ttft_s": 7.500526300049387,
+                  "completion_s": 9.305703399993945
+                },
+                {
+                  "index": 3,
+                  "tokens": 16,
+                  "prompt_tokens": 1155,
+                  "finish_reason": "length",
+                  "text": "Certainly, let's delve into the technical details of continuous batching, GPU memory management",
+                  "ttft_s": 7.783687099989038,
+                  "completion_s": 9.324474000022747
+                }
+              ],
+              "aggregate_tps": 6.862408800043199,
+              "total_tokens": 64,
+              "full_token_budget": true,
+              "ttft_p50_s": 5.882568750035716,
+              "completion_p50_s": 8.933382299990626,
+              "graph": {
+                "captures": 2,
+                "replays": 15,
+                "greedy_replays": 15,
+                "keys": {
+                  "1x2048:greedy": 1,
+                  "4x2048:greedy": 6,
+                  "2x2048:greedy": 8
+                },
+                "fallbacks": {
+                  "prefill_or_mixed": 20
+                },
+                "registry_size": 6,
+                "memory": {
+                  "allocated_mib": 2317.4755859375,
+                  "reserved_mib": 2552.0,
+                  "peak_allocated_mib": 2532.9609375,
+                  "peak_reserved_mib": 2728.0
+                }
+              }
+            },
+            "trials": [
+              {
+                "case": "long_c4",
+                "concurrency": 4,
+                "elapsed_s": 8.325365800003055,
+                "requests": [
+                  {
+                    "index": 0,
+                    "tokens": 16,
+                    "prompt_tokens": 1155,
+                    "finish_reason": "length",
+                    "text": "Certainly, let's delve into the technical details of continuous batching, GPU memory management",
+                    "ttft_s": 3.8882604999816976,
+                    "completion_s": 8.007535699987784
+                  },
+                  {
+                    "index": 1,
+                    "tokens": 16,
+                    "prompt_tokens": 1155,
+                    "finish_reason": "length",
+                    "text": "Certainly, let's delve into the technical details of continuous batching, GPU memory management",
+                    "ttft_s": 4.294660699961241,
+                    "completion_s": 8.05199409998022
+                  },
+                  {
+                    "index": 2,
+                    "tokens": 16,
+                    "prompt_tokens": 1155,
+                    "finish_reason": "length",
+                    "text": "Certainly, let's delve into the technical details of continuous batching, GPU memory management",
+                    "ttft_s": 7.483209899975918,
+                    "completion_s": 8.300748299981933
+                  },
+                  {
+                    "index": 3,
+                    "tokens": 16,
+                    "prompt_tokens": 1155,
+                    "finish_reason": "length",
+                    "text": "Certainly, let's delve into the technical details of continuous batching, GPU memory management",
+                    "ttft_s": 7.768416800012346,
+                    "completion_s": 8.323799500009045
+                  }
+                ],
+                "aggregate_tps": 7.6873499059917,
+                "total_tokens": 64,
+                "full_token_budget": true,
+                "ttft_p50_s": 5.88893529996858,
+                "completion_p50_s": 8.176371199981077,
+                "graph": {
+                  "captures": 0,
+                  "replays": 15,
+                  "greedy_replays": 15,
+                  "keys": {
+                    "1x2048:greedy": 1,
+                    "4x2048:greedy": 6,
+                    "2x2048:greedy": 8
+                  },
+                  "fallbacks": {
+                    "prefill_or_mixed": 20
+                  },
+                  "registry_size": 6,
+                  "memory": {
+                    "allocated_mib": 2317.4755859375,
+                    "reserved_mib": 2560.0,
+                    "peak_allocated_mib": 2532.9609375,
+                    "peak_reserved_mib": 2728.0
+                  }
+                }
+              },
+              {
+                "case": "long_c4",
+                "concurrency": 4,
+                "elapsed_s": 8.313255499990191,
+                "requests": [
+                  {
+                    "index": 0,
+                    "tokens": 16,
+                    "prompt_tokens": 1155,
+                    "finish_reason": "length",
+                    "text": "Certainly, let's delve into the technical details of continuous batching, GPU memory management",
+                    "ttft_s": 3.871153799991589,
+                    "completion_s": 7.992344099970069
+                  },
+                  {
+                    "index": 1,
+                    "tokens": 16,
+                    "prompt_tokens": 1155,
+                    "finish_reason": "length",
+                    "text": "Certainly, let's delve into the technical details of continuous batching, GPU memory management",
+                    "ttft_s": 4.274011300003622,
+                    "completion_s": 8.036592499993276
+                  },
+                  {
+                    "index": 2,
+                    "tokens": 16,
+                    "prompt_tokens": 1155,
+                    "finish_reason": "length",
+                    "text": "Certainly, let's delve into the technical details of continuous batching, GPU memory management",
+                    "ttft_s": 7.7548189999652095,
+                    "completion_s": 8.312079900002573
+                  },
+                  {
+                    "index": 3,
+                    "tokens": 16,
+                    "prompt_tokens": 1155,
+                    "finish_reason": "length",
+                    "text": "Certainly, let's delve into the technical details of continuous batching, GPU memory management",
+                    "ttft_s": 7.442575299995951,
+                    "completion_s": 8.289144700043835
+                  }
+                ],
+                "aggregate_tps": 7.698548420660897,
+                "total_tokens": 64,
+                "full_token_budget": true,
+                "ttft_p50_s": 5.8582932999997865,
+                "completion_p50_s": 8.162868600018555,
+                "graph": {
+                  "captures": 0,
+                  "replays": 15,
+                  "greedy_replays": 15,
+                  "keys": {
+                    "1x2048:greedy": 1,
+                    "4x2048:greedy": 6,
+                    "2x2048:greedy": 8
+                  },
+                  "fallbacks": {
+                    "prefill_or_mixed": 20
+                  },
+                  "registry_size": 6,
+                  "memory": {
+                    "allocated_mib": 2317.4755859375,
+                    "reserved_mib": 2560.0,
+                    "peak_allocated_mib": 2532.9609375,
+                    "peak_reserved_mib": 2728.0
+                  }
+                }
+              }
+            ],
+            "capture_excluded": [],
+            "complete": true
+          }
+        }
+      }
+    }
+  },
+  "complete": true,
+  "production_defaults_changed": false,
+  "experimental_not_promoted": [
+    "D128 native",
+    "speculative decoding",
+    "INT4 tensor tiled overlay"
+  ],
+  "prior_cache_evidence": {
+    "path": "v2_m4c_quality_summary.json",
+    "sha256": "9568cf20d61d624d71fec68b0ed53f4b525a136af0bb7ba62919d8e21759b9a2",
+    "qualified": {
+      "int8_g32": true,
+      "k8g8_v4a16": true
+    },
+    "note": "M4C prior smoke quality used FP16 weights, not combined INT4+KV."
+  },
+  "combined_cache_quality": {
+    "schema": 1,
+    "weights": "int4_adaptive_g64",
+    "steps": 8,
+    "gpu": "NVIDIA GeForce RTX 3060 Laptop GPU",
+    "torch": "2.15.0+cu132",
+    "max_raw_rmse_gate": 0.12,
+    "top1_gate": 0.9,
+    "top5_gate": 0.95,
+    "complete": true,
+    "original": [
+      {
+        "arm": "int8_g32",
+        "suite": "original",
+        "samples": 27,
+        "max_relative_logit_rmse": 0.13812369108200073,
+        "mean_relative_logit_rmse": 0.0466945165147384,
+        "max_centered_relative_rmse": 0.18580956757068634,
+        "max_kl": 0.033556949347257614,
+        "top1_agreement": 0.9629629629629629,
+        "top5_inclusion": 1.0,
+        "graph_replays": 8,
+        "pool_bytes": 7077888,
+        "passes": false
+      },
+      {
+        "arm": "k8g8_v4a16",
+        "suite": "original",
+        "samples": 27,
+        "max_relative_logit_rmse": 0.08682748675346375,
+        "mean_relative_logit_rmse": 0.0441904034189604,
+        "max_centered_relative_rmse": 0.14158764481544495,
+        "max_kl": 0.03407493233680725,
+        "top1_agreement": 1.0,
+        "top5_inclusion": 1.0,
+        "graph_replays": 8,
+        "pool_bytes": 6291456,
+        "passes": true
+      }
+    ],
+    "holdout": [
+      {
+        "arm": "int8_g32",
+        "suite": "holdout",
+        "samples": 27,
+        "max_relative_logit_rmse": 0.06895992159843445,
+        "mean_relative_logit_rmse": 0.035838838321743186,
+        "max_centered_relative_rmse": 0.08055061846971512,
+        "max_kl": 0.012993596494197845,
+        "top1_agreement": 1.0,
+        "top5_inclusion": 1.0,
+        "graph_replays": 8,
+        "pool_bytes": 7077888,
+        "passes": true
+      },
+      {
+        "arm": "k8g8_v4a16",
+        "suite": "holdout",
+        "samples": 27,
+        "max_relative_logit_rmse": 0.07501024752855301,
+        "mean_relative_logit_rmse": 0.04412700511791088,
+        "max_centered_relative_rmse": 0.07290410995483398,
+        "max_kl": 0.01529436744749546,
+        "top1_agreement": 1.0,
+        "top5_inclusion": 1.0,
+        "graph_replays": 8,
+        "pool_bytes": 6291456,
+        "passes": true
+      }
+    ],
+    "qualified": {
+      "int8_g32": false,
+      "k8g8_v4a16": true
+    }
+  },
+  "gptq_checkpoint": "included",
+  "small_profiles": [
+    "fp16_weights_fp16_kv",
+    "int8_weights_fp16_kv",
+    "int4_weights_fp16_kv",
+    "int4_weights_int8_g32_kv",
+    "int4_weights_mixed_kv",
+    "gptq_style_int4_fp16_kv"
+  ],
+  "small_complete": true,
+  "small_equal_budget": true,
+  "large_complete": true,
+  "large_repeat_parity": false
+}

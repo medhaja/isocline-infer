@@ -1,0 +1,290 @@
+{
+  "schema": 1,
+  "gpu": "NVIDIA GeForce RTX 3060 Laptop GPU",
+  "torch": "2.15.0+cu132",
+  "sm_count": 30,
+  "group_size": 64,
+  "margin": 0.05,
+  "entries": [
+    {
+      "k": 896,
+      "n": 896,
+      "m": 1,
+      "bias": true,
+      "backend": "v1",
+      "selected_us": 4.096,
+      "fp16_us": 8.54,
+      "best_native_us": 4.096
+    },
+    {
+      "k": 896,
+      "n": 896,
+      "m": 2,
+      "bias": true,
+      "backend": "v1",
+      "selected_us": 6.39,
+      "fp16_us": 9.594,
+      "best_native_us": 6.39
+    },
+    {
+      "k": 896,
+      "n": 896,
+      "m": 4,
+      "bias": true,
+      "backend": "v3_s8",
+      "selected_us": 9.046,
+      "fp16_us": 5.702,
+      "best_native_us": 9.046
+    },
+    {
+      "k": 896,
+      "n": 896,
+      "m": 8,
+      "bias": true,
+      "backend": "v3_s8",
+      "selected_us": 9.23,
+      "fp16_us": 5.628,
+      "best_native_us": 9.23
+    },
+    {
+      "k": 896,
+      "n": 896,
+      "m": 16,
+      "bias": true,
+      "backend": "v3_s8",
+      "selected_us": 9.573,
+      "fp16_us": 6.019,
+      "best_native_us": 9.573
+    },
+    {
+      "k": 896,
+      "n": 896,
+      "m": 32,
+      "bias": true,
+      "backend": "v3_s8",
+      "selected_us": 16.091,
+      "fp16_us": 5.709,
+      "best_native_us": 16.091
+    },
+    {
+      "k": 896,
+      "n": 896,
+      "m": 64,
+      "bias": true,
+      "backend": "v3_s2",
+      "selected_us": 25.879,
+      "fp16_us": 8.567,
+      "best_native_us": 25.879
+    },
+    {
+      "k": 896,
+      "n": 128,
+      "m": 1,
+      "bias": true,
+      "backend": "v1",
+      "selected_us": 4.547,
+      "fp16_us": 4.017,
+      "best_native_us": 4.547
+    },
+    {
+      "k": 896,
+      "n": 128,
+      "m": 2,
+      "bias": true,
+      "backend": "v1",
+      "selected_us": 4.819,
+      "fp16_us": 4.54,
+      "best_native_us": 4.819
+    },
+    {
+      "k": 896,
+      "n": 128,
+      "m": 4,
+      "bias": true,
+      "backend": "v1",
+      "selected_us": 3.246,
+      "fp16_us": 4.541,
+      "best_native_us": 3.246
+    },
+    {
+      "k": 896,
+      "n": 128,
+      "m": 8,
+      "bias": true,
+      "backend": "v1",
+      "selected_us": 5.143,
+      "fp16_us": 5.044,
+      "best_native_us": 5.143
+    },
+    {
+      "k": 896,
+      "n": 128,
+      "m": 16,
+      "bias": true,
+      "backend": "v3_s16",
+      "selected_us": 6.076,
+      "fp16_us": 5.363,
+      "best_native_us": 6.076
+    },
+    {
+      "k": 896,
+      "n": 128,
+      "m": 32,
+      "bias": true,
+      "backend": "v3_s32",
+      "selected_us": 6.45,
+      "fp16_us": 5.007,
+      "best_native_us": 6.45
+    },
+    {
+      "k": 896,
+      "n": 128,
+      "m": 64,
+      "bias": true,
+      "backend": "v3_s32",
+      "selected_us": 7.351,
+      "fp16_us": 4.694,
+      "best_native_us": 7.351
+    },
+    {
+      "k": 896,
+      "n": 4864,
+      "m": 1,
+      "bias": false,
+      "backend": "v1",
+      "selected_us": 16.687,
+      "fp16_us": 32.329,
+      "best_native_us": 16.687
+    },
+    {
+      "k": 896,
+      "n": 4864,
+      "m": 2,
+      "bias": false,
+      "backend": "v1",
+      "selected_us": 31.045,
+      "fp16_us": 32.831,
+      "best_native_us": 31.045
+    },
+    {
+      "k": 896,
+      "n": 4864,
+      "m": 4,
+      "bias": false,
+      "backend": "v3_s2",
+      "selected_us": 30.216,
+      "fp16_us": 35.419,
+      "best_native_us": 30.216
+    },
+    {
+      "k": 896,
+      "n": 4864,
+      "m": 8,
+      "bias": false,
+      "backend": "v3_s2",
+      "selected_us": 30.652,
+      "fp16_us": 35.425,
+      "best_native_us": 30.652
+    },
+    {
+      "k": 896,
+      "n": 4864,
+      "m": 16,
+      "bias": false,
+      "backend": "v2",
+      "selected_us": 39.484,
+      "fp16_us": 35.072,
+      "best_native_us": 39.484
+    },
+    {
+      "k": 896,
+      "n": 4864,
+      "m": 32,
+      "bias": false,
+      "backend": "v2",
+      "selected_us": 57.45,
+      "fp16_us": 48.365,
+      "best_native_us": 57.45
+    },
+    {
+      "k": 896,
+      "n": 4864,
+      "m": 64,
+      "bias": false,
+      "backend": "v2",
+      "selected_us": 110.988,
+      "fp16_us": 49.041,
+      "best_native_us": 107.469
+    },
+    {
+      "k": 4864,
+      "n": 896,
+      "m": 1,
+      "bias": false,
+      "backend": "v1",
+      "selected_us": 14.193,
+      "fp16_us": 38.272,
+      "best_native_us": 14.193
+    },
+    {
+      "k": 4864,
+      "n": 896,
+      "m": 2,
+      "bias": false,
+      "backend": "v1",
+      "selected_us": 24.824,
+      "fp16_us": 45.239,
+      "best_native_us": 24.824
+    },
+    {
+      "k": 4864,
+      "n": 896,
+      "m": 4,
+      "bias": false,
+      "backend": "v3_s8",
+      "selected_us": 32.467,
+      "fp16_us": 46.074,
+      "best_native_us": 32.467
+    },
+    {
+      "k": 4864,
+      "n": 896,
+      "m": 8,
+      "bias": false,
+      "backend": "v3_s8",
+      "selected_us": 32.027,
+      "fp16_us": 46.821,
+      "best_native_us": 32.027
+    },
+    {
+      "k": 4864,
+      "n": 896,
+      "m": 16,
+      "bias": false,
+      "backend": "v3_s8",
+      "selected_us": 39.347,
+      "fp16_us": 49.551,
+      "best_native_us": 39.347
+    },
+    {
+      "k": 4864,
+      "n": 896,
+      "m": 32,
+      "bias": false,
+      "backend": "v3_s4",
+      "selected_us": 86.756,
+      "fp16_us": 51.427,
+      "best_native_us": 83.825
+    },
+    {
+      "k": 4864,
+      "n": 896,
+      "m": 64,
+      "bias": false,
+      "backend": "v3_s8",
+      "selected_us": 150.284,
+      "fp16_us": 40.442,
+      "best_native_us": 148.12
+    }
+  ]
+}

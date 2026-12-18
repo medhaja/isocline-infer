@@ -398,7 +398,9 @@ class ContinuousBatchingScheduler:
 
                 request.first_scheduled_time = now
 
-        logits = self.executor.execute_batch(items)
+        greedy = getattr(self.executor, "graph_greedy", False)
+        logits = (self.executor.execute_batch(items, greedy=True)
+                  if greedy else self.executor.execute_batch(items))
 
         self.iterations += 1
 
@@ -448,21 +450,17 @@ class ContinuousBatchingScheduler:
 
             return []
 
-        row_indices = torch.tensor(
-            sample_rows,
-            device=logits.device,
-            dtype=torch.long
-        )
-
-        selected_logits = logits.index_select(
-            0,
-            row_indices
-        )
-
-        # Sample all eligible requests together.
-        sampled = selected_logits.argmax(
-            dim=-1
-        ).tolist()
+        if greedy:
+            # One token per item, including intermediate prefill rows.
+            # Those rows are never emitted; only sample_rows are eligible.
+            token_ids = logits.tolist()
+            sampled = [token_ids[row] for row in sample_rows]
+        else:
+            row_indices = torch.tensor(
+                sample_rows, device=logits.device, dtype=torch.long
+            )
+            selected_logits = logits.index_select(0, row_indices)
+            sampled = selected_logits.argmax(dim=-1).tolist()
 
         ready_time = time.perf_counter()
 

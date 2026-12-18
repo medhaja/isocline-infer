@@ -1,0 +1,9 @@
+[
+  {
+    "path": "nanoserve/models/attention.py",
+    "old": "                    from nanoserve.models.prefill_attention import prefill_attention\n                    result = prefill_attention(q_segment, k_segment, v_segment)",
+    "new": "                    from nanoserve.models.prefill_policy import packed_prefill_attention\n                    result = packed_prefill_attention(q_segment, k_segment, v_segment, cache)",
+    "before_sha256": "165c0dded01216cc00b4c389f60bb308ac659f4448710f60d2d98dbaf0effb0e",
+    "after_sha256": "ed71fa0821488011e9b43a19e811b1b6da9cdb17554dcd4a3b0fe107904f6586"
+  }
+]

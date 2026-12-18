@@ -1,0 +1,23 @@
+[
+  {
+    "path": "nanoserve/engine/paged_executor.py",
+    "before_sha256": "dd06446afef0fc98610ffdee7dc4430284ccbcf1bb10ba2d3130d368bae8d09a",
+    "after_sha256": "6102cda83692f142fd12622730384b21b2abee3eeaa61798baeb841071e784be",
+    "old": "        self.cache = PagedKVCache(\n",
+    "new": "        # NANOSERVE_INT8_KV_M3B\n        from nanoserve.memory.int8_paged_cache import create_paged_cache\n        self.cache = create_paged_cache(\n"
+  },
+  {
+    "path": "nanoserve/memory/prefix_cache.py",
+    "before_sha256": "31701e47be01ea41800c0245250abcd1aeb7be3b14488f039b4d7e3a70bfc095",
+    "after_sha256": "603baa266d2bb45a1472b560dba8586daf55a73649d185934ed71ab21fe926e3",
+    "old": "            # Copy valid K/V data for every layer.\n            self.cache.keys[\n                :, new_block, :valid\n            ].copy_(\n                self.cache.keys[:, old_block, :valid]\n            )\n\n            self.cache.values[\n                :, new_block, :valid\n            ].copy_(\n                self.cache.values[:, old_block, :valid]\n            )\n",
+    "new": "            # NANOSERVE_INT8_KV_M3B: copy scales along with quantized K/V.\n            if getattr(self.cache, \"kv_format\", None) == \"int8\":\n                self.cache.copy_valid_prefix(old_block, new_block, valid)\n            else:\n                # Copy valid K/V data for every layer.\n                self.cache.keys[\n                    :, new_block, :valid\n                ].copy_(\n                    self.cache.keys[:, old_block, :valid]\n                )\n\n                self.cache.values[\n                    :, new_block, :valid\n                ].copy_(\n                    self.cache.values[:, old_block, :valid]\n                )\n"
+  },
+  {
+    "path": "nanoserve/models/native_decode.py",
+    "before_sha256": "f8a58fb928270c021b954d63fb01721d77eb2fe2a47d7d8abf1d9e4b19aa321f",
+    "after_sha256": "9f68ccb8befeea1750ef1532b60cdb8a4db2262e43add9883f92e1b51cd9fb5d",
+    "old": "    if not NATIVE_PAGED_ATTENTION_ENABLED or torch.is_grad_enabled():\n",
+    "new": "    # NANOSERVE_INT8_KV_M3B: dtype-specific dispatch, independent of FP16 flag.\n    if getattr(cache, \"kv_format\", None) == \"int8\":\n        if torch.is_grad_enabled():\n            return fallback()\n        return cache.native_decode(q, layer_idx, metadata)\n    if not NATIVE_PAGED_ATTENTION_ENABLED or torch.is_grad_enabled():\n"
+  }
+]

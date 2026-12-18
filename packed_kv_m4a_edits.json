@@ -1,0 +1,23 @@
+[
+  {
+    "path": "nanoserve/memory/int8_paged_cache.py",
+    "old": "    raise ValueError(f\"Unsupported NANOSERVE_KV_CACHE_DTYPE: {mode!r}\")",
+    "new": "    if mode in (\"int4_g16\", \"int4_g8\", \"k8v4_g16\", \"k4v8_g16\"):\n        from nanoserve.memory.packed_kv_reference import PackedKVReferenceCache\n        return PackedKVReferenceCache(config,num_blocks,block_size,device,dtype,mode=mode)\n    raise ValueError(f\"Unsupported NANOSERVE_KV_CACHE_DTYPE: {mode!r}\")",
+    "before_sha256": "8d685cb916bba4b5d15d6fd8f5ce6ec275e32f4712283a09a21293046970b383",
+    "after_sha256": "a165394851f11e5acb5b5fe81ae3c3dd6e83fa6db0bbd30d1e37f43192356404"
+  },
+  {
+    "path": "nanoserve/memory/prefix_cache.py",
+    "old": "getattr(self.cache, \"kv_format\", None) == \"int8\"",
+    "new": "getattr(self.cache, \"kv_format\", None) in (\"int8\", \"packed_kv\")",
+    "before_sha256": "603baa266d2bb45a1472b560dba8586daf55a73649d185934ed71ab21fe926e3",
+    "after_sha256": "599580d56c239e8aadc42850dd2f20b6df4c45f049a7785c48bfb2a2877dd804"
+  },
+  {
+    "path": "nanoserve/models/native_decode.py",
+    "old": "getattr(cache, \"kv_format\", None) == \"int8\"",
+    "new": "getattr(cache, \"kv_format\", None) in (\"int8\", \"packed_kv\")",
+    "before_sha256": "9f68ccb8befeea1750ef1532b60cdb8a4db2262e43add9883f92e1b51cd9fb5d",
+    "after_sha256": "b57ae485f543a27a940bf892fb12ba3c2bdd08c766c6827bebd15a0124d22744"
+  }
+]

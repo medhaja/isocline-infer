@@ -1,0 +1,75 @@
+{
+  "schema": 1,
+  "source_sha256": {
+    "v2_m10_smoke.log": "3985c650eaa748f7c95c117fa8cbea244453689b491bf0ad1fd63345d53775af",
+    "v2_m10_retry.log": "73084d309b7f8408845b7cc658c368b904a88626ca7f8cd5ef84431ef3557b16"
+  },
+  "normalization": "Original failure path made repository-relative; all other observed fields preserved.",
+  "initial_run": [
+    {
+      "profile": "small-fp16",
+      "passed": true,
+      "startup_seconds": 32.38542740000412,
+      "generated_tokens": 16,
+      "finish_reason": "length",
+      "completion": "GPU memory management involves optimizing memory access patterns to maximize performance and efficiency, ensuring that"
+    },
+    {
+      "profile": "small-int8",
+      "passed": true,
+      "startup_seconds": 27.39944690000266,
+      "generated_tokens": 16,
+      "finish_reason": "length",
+      "completion": "GPU memory management involves optimizing memory access patterns to maximize performance and efficiency, ensuring that"
+    },
+    {
+      "profile": "small-int4",
+      "passed": true,
+      "startup_seconds": 22.276249299990013,
+      "generated_tokens": 16,
+      "finish_reason": "length",
+      "completion": "GPU memory management involves optimizing hardware resources to maximize performance and reduce latency, by dynamically"
+    },
+    {
+      "profile": "small-mixed-kv",
+      "passed": true,
+      "startup_seconds": 21.290956699987873,
+      "generated_tokens": 16,
+      "finish_reason": "length",
+      "completion": "GPU memory management involves optimizing the use of GPU memory to maximize performance and reduce latency"
+    },
+    {
+      "profile": "small-gptq",
+      "passed": true,
+      "startup_seconds": 23.76160109997727,
+      "generated_tokens": 16,
+      "finish_reason": "length",
+      "completion": "GPU memory management involves optimizing memory access patterns, using efficient data structures, and implementing"
+    },
+    {
+      "profile": "medium-int4",
+      "passed": true,
+      "startup_seconds": 35.670756500039715,
+      "generated_tokens": 16,
+      "finish_reason": "length",
+      "completion": "GPU memory management involves efficiently allocating, deallocating, and managing memory to ensure optimal"
+    },
+    {
+      "profile": "large-int4",
+      "passed": false,
+      "error": "Server exited: v2_m10_smoke/large-int4.log"
+    }
+  ],
+  "isolated_retry": [
+    {
+      "profile": "large-int4",
+      "passed": true,
+      "startup_seconds": 49.802955300023314,
+      "generated_tokens": 16,
+      "finish_reason": "length",
+      "completion": "GPU memory management involves dynamically allocating and deallocating memory resources to optimize performance and manage"
+    }
+  ],
+  "all_profiles_passed_at_least_once": true,
+  "initial_failure_root_cause": "unknown"
+}

@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "files": {
+    "m9_regression_summary.json": "bca963a044734350e4c42f875119e5e9ec4a192118f862b7fdd14f4529be3760",
+    "m4c_quality_summary.json": "9568cf20d61d624d71fec68b0ed53f4b525a136af0bb7ba62919d8e21759b9a2",
+    "m9_summary.json": "c0de7b45f1a6ea22cfaedf4d605973e25ab090aa81f255506d6a575a8d8b022b"
+  },
+  "source_sha256": {
+    "v2_m9_tests.log": "1e54d3dc12bcff05a8a9eb7009c6282de59563eab518c4efd7925bd9eb8c29a8",
+    "v2_m9_regression_summary.json": "4429d19fb2dc2dc51d448569da3c7cbb75cfd4d1b8e9a1b066d6e1fe1ab07c00",
+    "v2_m9_benchmark.log": "59879b176a22f09d7e355a1486b4b6a26b67c53fc62bcad41bc9eea1cb5a0239",
+    "v2_m9_summary.json": "0d1a7f914ae427ad5f42300d5d048fb6058b679ca9a80430fa11fdee9302afba"
+  },
+  "note": "M9 summary and regression command paths normalized for public docs; all metrics, case records and quality flags unchanged. Source hashes cover the user's original uploads, which are not included."
+}

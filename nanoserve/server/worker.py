@@ -3,6 +3,7 @@ import queue
 import threading
 import time
 import logging
+import os
 
 from concurrent.futures import Future
 
@@ -14,7 +15,7 @@ from nanoserve.models.tokenizer import Tokenizer
 from nanoserve.engine.batch_executor import (
     BatchedModelExecutor
 )
-
+from nanoserve.kernels.preload import preload_cuda_extensions
 from nanoserve.engine.scheduler import (
     ContinuousBatchingScheduler
 )
@@ -33,6 +34,8 @@ from nanoserve.server.protocol import (
     InferenceError
 )
 
+
+DEBUG_LOGGING = os.environ.get("NANOSERVE_DEBUG", "0") == "1"
 
 logger = logging.getLogger("nanoserve.worker")
 
@@ -184,6 +187,7 @@ class InferenceWorker:
         )
 
         self.model.eval()
+        preload_cuda_extensions()
 
         self.tokenizer = Tokenizer(
             self.config.model_path
@@ -427,12 +431,13 @@ class InferenceWorker:
 
         else:
 
-            print(
-                f"REQUEST COMPLETE | "
-                f"ID={handle.request_id[-8:]} | "
-                f"Tokens={len(result.token_ids)}",
-                flush=True
-            )
+            if DEBUG_LOGGING:
+                print(
+                    f"REQUEST COMPLETE | "
+                    f"ID={handle.request_id[-8:]} | "
+                    f"Tokens={len(result.token_ids)}",
+                    flush=True
+                )
 
     def _abort_reason(self, handle):
 
@@ -512,15 +517,16 @@ class InferenceWorker:
 
         active[handle.request_id] = handle
 
-        print(
-            f"ADMITTED | "
-            f"ID={handle.request_id[-8:]} | "
-            f"Prompt={len(handle.prompt_tokens)} | "
-            f"Output={handle.max_new_tokens} | "
-            f"Stream={handle.stream} | "
-            f"Active={len(active)}",
-            flush=True
-        )
+        if DEBUG_LOGGING:
+            print(
+                f"ADMITTED | "
+                f"ID={handle.request_id[-8:]} | "
+                f"Prompt={len(handle.prompt_tokens)} | "
+                f"Output={handle.max_new_tokens} | "
+                f"Stream={handle.stream} | "
+                f"Active={len(active)}",
+                flush=True
+            )
 
     def _run(self):
 
@@ -623,15 +629,16 @@ class InferenceWorker:
 
                 step_start = time.perf_counter()
 
-                print(
-                    f"STEP START | "
-                    f"Active={len(active)} | "
-                    f"Running={len(self.scheduler.running)} | "
-                    f"Waiting={len(self.scheduler.waiting)} | "
-                    f"FreeBlocks="
-                    f"{self.executor.cache.allocator.num_free}",
-                    flush=True
-                )
+                if DEBUG_LOGGING:
+                    print(
+                        f"STEP START | "
+                        f"Active={len(active)} | "
+                        f"Running={len(self.scheduler.running)} | "
+                        f"Waiting={len(self.scheduler.waiting)} | "
+                        f"FreeBlocks="
+                        f"{self.executor.cache.allocator.num_free}",
+                        flush=True
+                    )
 
                 # No repeating faulthandler watchdog.
                 # Only this thread owns the scheduler.
@@ -643,14 +650,15 @@ class InferenceWorker:
                     - step_start
                 )
 
-                print(
-                    f"STEP END | "
-                    f"Running={len(self.scheduler.running)} | "
-                    f"Waiting={len(self.scheduler.waiting)} | "
-                    f"Events={len(events)} | "
-                    f"Elapsed={elapsed:.3f}s",
-                    flush=True
-                )
+                if DEBUG_LOGGING:
+                    print(
+                        f"STEP END | "
+                        f"Running={len(self.scheduler.running)} | "
+                        f"Waiting={len(self.scheduler.waiting)} | "
+                        f"Events={len(events)} | "
+                        f"Elapsed={elapsed:.3f}s",
+                        flush=True
+                    )
 
                 if elapsed > 2.0:
 
@@ -660,18 +668,19 @@ class InferenceWorker:
                         flush=True
                     )
 
-                for r in self.scheduler.running.values():
+                if DEBUG_LOGGING:
+                    for r in self.scheduler.running.values():
 
-                    print(
-                        f"REQUEST | "
-                        f"ID={r.request_id[-8:]} | "
-                        f"Computed={r.computed_length} | "
-                        f"Pending={r.pending_tokens} | "
-                        f"Generated={len(r.output_tokens)} | "
-                        f"Target={r.max_new_tokens} | "
-                        f"Preemptions={r.preemptions}",
-                        flush=True
-                    )
+                        print(
+                            f"REQUEST | "
+                            f"ID={r.request_id[-8:]} | "
+                            f"Computed={r.computed_length} | "
+                            f"Pending={r.pending_tokens} | "
+                            f"Generated={len(r.output_tokens)} | "
+                            f"Target={r.max_new_tokens} | "
+                            f"Preemptions={r.preemptions}",
+                            flush=True
+                        )
 
                 with self.lock:
 
@@ -703,13 +712,14 @@ class InferenceWorker:
 
                             handle.publish_token(token_id)
 
-                            print(
-                                f"PRODUCED | "
-                                f"ID={request_id[-8:]} | "
-                                f"Token={token_id} | "
-                                f"Queue={handle.tokens.qsize()}",
-                                flush=True
-                            )
+                            if DEBUG_LOGGING:
+                                print(
+                                    f"PRODUCED | "
+                                    f"ID={request_id[-8:]} | "
+                                    f"Token={token_id} | "
+                                    f"Queue={handle.tokens.qsize()}",
+                                    flush=True
+                                )
 
                         except queue.Full:
 
