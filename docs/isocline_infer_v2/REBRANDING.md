@@ -3,8 +3,7 @@
 This is a code and branding migration after the V2 validation, not a new
 performance result. The original V2 evidence is byte-identical under the renamed
 documentation directories; historical hash-bound installers are archived with
-their original bytes. The full GPU regression and smoke matrix must be rerun
-on the original development machine before a post-rename release.
+their original bytes. The full GPU regression and smoke matrix were rerun on the original development machine. Results and the outstanding startup reliability limitation are recorded below.
 
 ## Active identifiers
 
@@ -34,7 +33,27 @@ configuration for the renamed engine; set the new flags. The profile launcher
 removes both old and new experiment flags from its own process before selecting
 a profile.
 
-## Validate before merging
+## Post-rename validation (2026-12-19)
+
+Owner-reported console results for runtime commit `fe63c69090a2bcb2c36f63499c24c94f0487e701`, on Windows, RTX 3060 Laptop GPU (6 GB), Python 3.12, PyTorch 2.15.0+cu132 and CUDA 13.2. This is a transcription of the reported run, not a new performance benchmark or a replacement of the original hashed evidence.
+
+- Pytest: 2,557 passed + 43 subtests passed in 2,882.16 seconds (48:02). JUnit: 2,600 total, 0 failures, 0 errors, 0 skipped; exit code 0.
+- Smoke: six profiles passed in the sequential run. The 3B profile failed during startup in that run and again in an isolated retry. An isolated diagnostic run with Python fault tracing enabled and no profile configuration change subsequently passed.
+- All seven profiles therefore passed at least once (7 successes across 9 profile attempts). This does not establish startup reliability.
+
+| Profile | Successful startup (s) | Generated tokens |
+|---|---:|---:|
+| small-fp16 | 58.30 | 16 |
+| small-int8 | 22.20 | 16 |
+| small-int4 | 22.08 | 16 |
+| small-mixed-kv | 21.11 | 16 |
+| small-gptq | 21.20 | 16 |
+| medium-int4 | 30.54 | 16 |
+| large-int4 (diagnostic retry) | 50.23 | 16 |
+
+The 3B success log reports 252 native INT4 projections, group size 64, 512 quantization rows/chunk, two shards, FP16 KV cache, successful worker initialization, and batch-1 greedy CUDA graph capture. The failed runs ended after native extension loading without a Python traceback; the root cause is not established. Do not infer GPU or system memory exhaustion from the post-exit snapshot. No new throughput or memory comparison is claimed.
+
+## Reproduce validation
 
 From the repository root, with the existing Conda environment active:
 

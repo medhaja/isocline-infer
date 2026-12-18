@@ -75,6 +75,6 @@ These verify historical measurement records and test launcher configuration. Ful
 
 ## Naming and compatibility
 
-The repository is `isocline-infer`, its Python namespace is `isocline_infer`, the launcher is `run_isocline_infer_v2.py` and runtime flags use `ISOCLINE_INFER_*`. The pre-rebrand V2 measurements above remain historical; the renamed engine still needs the full GPU regression on the original development machine before a new release tag is published.
+The repository is `isocline-infer`, its Python namespace is `isocline_infer`, the launcher is `run_isocline_infer_v2.py` and runtime flags use `ISOCLINE_INFER_*`. The pre-rebrand V2 throughput and memory measurements above remain historical. On December 19, 2026, the renamed runtime passed 2,557 regression tests and 43 subtests on the original RTX 3060 Laptop GPU. All seven serving profiles passed at least once; the 3B INT4 profile exited twice at startup and passed an isolated diagnostic run (50.23 s startup, 16 output tokens). Its intermittent startup failure remains unresolved. No fresh throughput or memory benchmark was run as part of the rename.
 
 Existing packed V9 assets remain readable without conversion. New exports use branded filenames and format identifiers. See the [migration guide](docs/isocline_infer_v2/REBRANDING.md).

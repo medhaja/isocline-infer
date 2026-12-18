@@ -1,6 +1,6 @@
 # Isocline Infer V2 — release candidate
 
-> Historical validation predates the namespace migration. The renamed engine requires a fresh GPU regression; the evidence below is unchanged.
+> Historical validation predates the namespace migration. The evidence below is unchanged; the post-rename regression passed and all seven serving profiles passed at least once, with intermittent 3B startup failures still unresolved. See the V2 rebranding guide for the fresh validation.
 
 Isocline Infer is a custom single-GPU LLM inference engine written in Python, PyTorch,
 C++ and CUDA. It implements the Qwen2.5 decoder, paged KV memory, continuous

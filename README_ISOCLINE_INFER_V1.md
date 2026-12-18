@@ -1,6 +1,6 @@
 # Isocline Infer
 
-> Historical validation predates the namespace migration. The renamed engine requires a fresh GPU regression; the evidence below is unchanged.
+> Historical validation predates the namespace migration. The evidence below is unchanged; the post-rename regression passed and all seven serving profiles passed at least once, with intermittent 3B startup failures still unresolved. See the V2 rebranding guide for the fresh validation.
 
 A custom PyTorch/CUDA LLM inference engine built and validated on a **6 GB NVIDIA RTX 3060 Laptop GPU**. Isocline Infer implements a Qwen decoder, paged KV memory and continuous batching, CUDA Graph execution, native CUDA kernels and weight-only quantization. It is a systems engineering project, not a wrapper around another inference server.
 

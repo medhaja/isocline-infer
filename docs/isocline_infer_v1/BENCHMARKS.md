@@ -1,6 +1,6 @@
 # Isocline Infer V1 performance and correctness report
 
-> Historical validation predates the namespace migration. The renamed engine requires a fresh GPU regression; the evidence below is unchanged.
+> Historical validation predates the namespace migration. The evidence below is unchanged; the post-rename regression passed and all seven serving profiles passed at least once, with intermittent 3B startup failures still unresolved. See the V2 rebranding guide for the fresh validation.
 
 Validation recorded December 18, 2026 (IST). Results are from the user's uploaded target-laptop logs, not a benchmark reproduced on the documentation host. The original evidence file SHA-256 digests and normalized machine-readable records are retained in [evidence](evidence/release_evidence.json).
 
