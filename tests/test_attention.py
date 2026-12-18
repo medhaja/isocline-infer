@@ -3,7 +3,7 @@ import pytest
 import torch
 import torch.nn.functional as F
 
-from nanoserve.models.attention import (
+from isocline_infer.models.attention import (
     Attention,
     repeat_kv,
     scaled_dot_product_attention

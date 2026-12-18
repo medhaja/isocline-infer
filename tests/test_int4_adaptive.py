@@ -1,8 +1,8 @@
 import pytest
 import torch
-from nanoserve.kernels.int4_adaptive import Int4Adaptive
-from nanoserve.kernels.int4_dispatch_profile import DispatchProfile, SHAPES, ROWS
-from nanoserve.models.int4_quantization import Int4Linear, quantize_groupwise_int4
+from isocline_infer.kernels.int4_adaptive import Int4Adaptive
+from isocline_infer.kernels.int4_dispatch_profile import DispatchProfile, SHAPES, ROWS
+from isocline_infer.models.int4_quantization import Int4Linear, quantize_groupwise_int4
 
 pytestmark=pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA required")
 

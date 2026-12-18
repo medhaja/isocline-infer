@@ -2,9 +2,9 @@
 import pytest
 import torch
 
-from nanoserve.config import ModelConfig
-from nanoserve.models.qwen import QwenForCausalLM
-from nanoserve.engine.static_executor import StaticModelExecutor
+from isocline_infer.config import ModelConfig
+from isocline_infer.models.qwen import QwenForCausalLM
+from isocline_infer.engine.static_executor import StaticModelExecutor
 
 
 @pytest.fixture

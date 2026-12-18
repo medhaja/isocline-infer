@@ -7,8 +7,8 @@ import torch
 import torch.nn.functional as F
 from benchmarks.check_int4_model import PROMPTS
 from benchmarks.check_mixed_precision import HOLDOUT,metrics
-from nanoserve.models.native_mixed_policy import PRESETS,policy_for,projection_counts
-from nanoserve.models.native_mixed_quantization import prepare_native_mixed,activate_native_mixed
+from isocline_infer.models.native_mixed_policy import PRESETS,policy_for,projection_counts
+from isocline_infer.models.native_mixed_quantization import prepare_native_mixed,activate_native_mixed
 
 
 def emit(record):
@@ -49,16 +49,16 @@ def main():
     a=p.parse_args()
     if not torch.cuda.is_available():raise RuntimeError("CUDA required")
     if a.model_path is None:
-        from nanoserve.server.config import ServerConfig
+        from isocline_infer.server.config import ServerConfig
         a.model_path=ServerConfig().model_path
-    from nanoserve.models.weight_loader import load_model
-    from nanoserve.models.tokenizer import Tokenizer
-    for flag in ("NANOSERVE_NATIVE_RMSNORM","NANOSERVE_FUSED_RESIDUAL_RMSNORM",
-                 "NANOSERVE_FUSED_SWIGLU","NANOSERVE_NATIVE_PAGED_ATTENTION"):
+    from isocline_infer.models.weight_loader import load_model
+    from isocline_infer.models.tokenizer import Tokenizer
+    for flag in ("ISOCLINE_INFER_NATIVE_RMSNORM","ISOCLINE_INFER_FUSED_RESIDUAL_RMSNORM",
+                 "ISOCLINE_INFER_FUSED_SWIGLU","ISOCLINE_INFER_NATIVE_PAGED_ATTENTION"):
         os.environ[flag]="0"
-    os.environ["NANOSERVE_INT4_GROUP_SIZE"]="64"
-    os.environ["NANOSERVE_INT4_BACKEND"]="reference"
-    os.environ["NANOSERVE_INT8_BACKEND"]="reference"
+    os.environ["ISOCLINE_INFER_INT4_GROUP_SIZE"]="64"
+    os.environ["ISOCLINE_INFER_INT4_BACKEND"]="reference"
+    os.environ["ISOCLINE_INFER_INT8_BACKEND"]="reference"
     tok=Tokenizer(a.model_path)
     cal=[list(tok.encode(t)) for t in PROMPTS]
     hold=[list(tok.encode(t)) for t in HOLDOUT]
@@ -68,7 +68,7 @@ def main():
     fp_logits=forward(fp,ids)
     del fp;gc.collect();torch.cuda.empty_cache()
     for name in dict.fromkeys(a.policies):
-        os.environ["NANOSERVE_MIXED_POLICY"]=name
+        os.environ["ISOCLINE_INFER_MIXED_POLICY"]=name
         gc.collect();torch.cuda.empty_cache();torch.cuda.synchronize()
         base=torch.cuda.memory_allocated()
         model=load_model(a.model_path,device="cuda",dtype=torch.float16,weight_quantization="mixed")

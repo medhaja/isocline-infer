@@ -4,8 +4,8 @@ import statistics
 
 import torch
 
-from nanoserve.models.weight_loader import load_model
-from nanoserve.engine.executor import ModelExecutor
+from isocline_infer.models.weight_loader import load_model
+from isocline_infer.engine.executor import ModelExecutor
 
 
 MODEL_PATH = "models/qwen-0.5b"

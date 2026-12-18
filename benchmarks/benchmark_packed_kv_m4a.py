@@ -2,10 +2,10 @@
 import argparse
 import json
 import torch
-from nanoserve.config import ModelConfig
-from nanoserve.memory.paged_cache import PagedKVCache
-from nanoserve.memory.packed_kv_reference import FORMATS, PackedKVLayout, PackedKVReferenceCache
-from nanoserve.models.paged_attention import vectorized_decode_attention
+from isocline_infer.config import ModelConfig
+from isocline_infer.memory.paged_cache import PagedKVCache
+from isocline_infer.memory.packed_kv_reference import FORMATS, PackedKVLayout, PackedKVReferenceCache
+from isocline_infer.models.paged_attention import vectorized_decode_attention
 
 def emit(**fields):
     print(json.dumps(fields, allow_nan=False), flush=True)

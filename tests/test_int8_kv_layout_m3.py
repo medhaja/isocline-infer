@@ -1,5 +1,5 @@
 import unittest
-from nanoserve.memory.int8_kv_layout import Int8KVLayout
+from isocline_infer.memory.int8_kv_layout import Int8KVLayout
 
 class TestLayout(unittest.TestCase):
     def test_qwen(self):

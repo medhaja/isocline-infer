@@ -7,13 +7,14 @@ import shutil
 import statistics
 import time
 from benchmarks.benchmark_release_serving import run_one
-from nanoserve.kernels.int4_tiled_profile import load_overlay
+from isocline_infer.kernels.int4_tiled_profile import load_overlay
+from isocline_infer.checkpoint_format import read_checkpoint_metadata, resolve_checkpoint_path
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--profile",default="int4_dispatch_sm86_g64.json")
     p.add_argument("--overlay",default="int4_tiled_sm86_g64_m2.json")
-    p.add_argument("--checkpoint-root",default="checkpoints/nanoserve_v9")
+    p.add_argument("--checkpoint-root",default="checkpoints/isocline_infer_v9")
     p.add_argument("--mode",choices=("int4","activation_weighted","gptq_block","quality550"),default="int4")
     p.add_argument("--output-dir",default="v2_m2_serving_ab")
     p.add_argument("--repeats",type=int,choices=(1,2,3),default=2)
@@ -25,8 +26,8 @@ def main():
     a=p.parse_args()
     if a.threads<1 or a.cooldown<0 or min(a.startup_timeout,a.benchmark_timeout)<=0 or not 1<=a.port<=65535:
         p.error("Invalid runtime settings")
-    from nanoserve.server.config import ServerConfig
-    from nanoserve.config import ModelConfig
+    from isocline_infer.server.config import ServerConfig
+    from isocline_infer.config import ModelConfig
     cfg=ServerConfig()
     expected=dict(model_name="qwen2.5-0.5b",num_blocks=1024,block_size=16,max_running_requests=32,
                   max_batched_tokens=256,prefill_chunk_size=128,max_pending_requests=64,
@@ -41,15 +42,18 @@ def main():
     routes=load_overlay(overlay,a.profile)
     if not routes:p.error("No selected routes")
     if a.mode!="int4":
-        folder=Path(a.checkpoint_root)/a.mode
-        m=json.loads((folder/"nanoserve_checkpoint.json").read_text(encoding="utf-8"))
-        if m.get("mode")!=a.mode or m.get("group_size")!=64 or m.get("format")!="nanoserve-packed-v1" or not (folder/"nanoserve.safetensors").is_file():
+        folder=resolve_checkpoint_path(Path(a.checkpoint_root)/a.mode)
+        try:
+            m, _ = read_checkpoint_metadata(folder)
+        except (ValueError, FileNotFoundError) as exc:
+            p.error(str(exc))
+        if m.get("mode")!=a.mode or m.get("group_size")!=64 or m.get("format")!="isocline-infer-packed-v1":
             p.error("Invalid V9 packed checkpoint")
     root=Path.cwd();out=Path(a.output_dir).resolve()
     if out.exists() or Path(str(out)+".zip").exists():p.error("Use an unused output directory")
     out.mkdir(parents=True)
     results=[]
-    flag="NANOSERVE_INT4_TILED_PROFILE";prior=os.environ.get(flag)
+    flag="ISOCLINE_INFER_INT4_TILED_PROFILE";prior=os.environ.get(flag)
     try:
         for trial in range(1,a.repeats+1):
             order=("baseline","tiled") if trial%2 else ("tiled","baseline")

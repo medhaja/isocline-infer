@@ -2,12 +2,12 @@ import os
 import pytest
 import torch
 from torch import nn
-from nanoserve.models import weight_loader
-from nanoserve.models.int4_quantization import Int4Linear
-from nanoserve.models.quantization import Int8Linear
-from nanoserve.models.int4_native_model import NativeInt4Linear
-from nanoserve.models.native_mixed_policy import PRESETS,projection_counts,policy_for
-from nanoserve.models.native_mixed_quantization import prepare_native_mixed,activate_native_mixed
+from isocline_infer.models import weight_loader
+from isocline_infer.models.int4_quantization import Int4Linear
+from isocline_infer.models.quantization import Int8Linear
+from isocline_infer.models.int4_native_model import NativeInt4Linear
+from isocline_infer.models.native_mixed_policy import PRESETS,projection_counts,policy_for
+from isocline_infer.models.native_mixed_quantization import prepare_native_mixed,activate_native_mixed
 from test_int4_native_model import checkpoint
 
 CUDA=pytest.mark.skipif(not torch.cuda.is_available(),reason="CUDA required")
@@ -31,15 +31,15 @@ def verify(model,name,native):
 
 @pytest.mark.parametrize("name",PRESETS)
 def test_cpu_reference_loader(checkpoint,monkeypatch,name):
-    monkeypatch.setenv("NANOSERVE_MIXED_POLICY",name)
-    monkeypatch.setenv("NANOSERVE_INT4_BACKEND","reference")
-    monkeypatch.setenv("NANOSERVE_INT8_BACKEND","reference")
+    monkeypatch.setenv("ISOCLINE_INFER_MIXED_POLICY",name)
+    monkeypatch.setenv("ISOCLINE_INFER_INT4_BACKEND","reference")
+    monkeypatch.setenv("ISOCLINE_INFER_INT8_BACKEND","reference")
     model=weight_loader.load_model(checkpoint,device="cpu",dtype=torch.float16,weight_quantization="mixed")
     verify(model,name,False)
 
 
 def test_invalid_policy(checkpoint,monkeypatch):
-    monkeypatch.setenv("NANOSERVE_MIXED_POLICY","unknown")
+    monkeypatch.setenv("ISOCLINE_INFER_MIXED_POLICY","unknown")
     with pytest.raises(ValueError,match="Unknown mixed"):
         weight_loader.load_model(checkpoint,device="cpu",weight_quantization="mixed")
 
@@ -48,9 +48,9 @@ def test_invalid_policy(checkpoint,monkeypatch):
 @torch.no_grad()
 @pytest.mark.parametrize("name",PRESETS)
 def test_native_upgrade_same_storage(checkpoint,monkeypatch,name):
-    monkeypatch.setenv("NANOSERVE_MIXED_POLICY",name)
-    monkeypatch.setenv("NANOSERVE_INT4_BACKEND","reference")
-    monkeypatch.setenv("NANOSERVE_INT8_BACKEND","reference")
+    monkeypatch.setenv("ISOCLINE_INFER_MIXED_POLICY",name)
+    monkeypatch.setenv("ISOCLINE_INFER_INT4_BACKEND","reference")
+    monkeypatch.setenv("ISOCLINE_INFER_INT8_BACKEND","reference")
     m=weight_loader.load_model(checkpoint,device="cuda",weight_quantization="mixed")
     verify(m,name,False)
     before={k:v.data_ptr() for k,v in m.state_dict().items()}
@@ -71,9 +71,9 @@ def test_native_upgrade_same_storage(checkpoint,monkeypatch,name):
 @CUDA
 @torch.no_grad()
 def test_mixed_native_loader_and_graph(checkpoint,monkeypatch):
-    monkeypatch.setenv("NANOSERVE_MIXED_POLICY","quality550")
-    monkeypatch.setenv("NANOSERVE_INT4_BACKEND","adaptive")
-    monkeypatch.setenv("NANOSERVE_INT8_BACKEND","adaptive")
+    monkeypatch.setenv("ISOCLINE_INFER_MIXED_POLICY","quality550")
+    monkeypatch.setenv("ISOCLINE_INFER_INT4_BACKEND","adaptive")
+    monkeypatch.setenv("ISOCLINE_INFER_INT8_BACKEND","adaptive")
     model=weight_loader.load_model(checkpoint,device="cuda",weight_quantization="mixed")
     verify(model,"quality550",True)
     layer=model.model.layers[0]

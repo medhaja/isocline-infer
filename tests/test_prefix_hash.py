@@ -1,6 +1,6 @@
 import pytest
 
-from nanoserve.memory.prefix_hash import PrefixHasher
+from isocline_infer.memory.prefix_hash import PrefixHasher
 
 
 def test_deterministic_hash():

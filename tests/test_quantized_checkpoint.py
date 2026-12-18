@@ -8,30 +8,30 @@ import pytest
 import torch
 from safetensors.torch import load_file,save_file
 
-from nanoserve.config import ModelConfig
-from nanoserve.models.qwen import QwenForCausalLM
-from nanoserve.models.int4_calibration import convert_calibrated_model
-from nanoserve.models.int4_gptq import convert_gptq_model
-from nanoserve.models.int4_quantization import Int4Linear,quantize_model_int4
-from nanoserve.models.int4_native_model import NativeInt4Linear
-from nanoserve.models.quantization import Int8Linear
-from nanoserve.models.mixed_quantization import quantize_mixed_model
-from nanoserve.models.native_mixed_policy import PROJECTIONS
-from nanoserve.models.quantized_checkpoint import (
+from isocline_infer.config import ModelConfig
+from isocline_infer.models.qwen import QwenForCausalLM
+from isocline_infer.models.int4_calibration import convert_calibrated_model
+from isocline_infer.models.int4_gptq import convert_gptq_model
+from isocline_infer.models.int4_quantization import Int4Linear,quantize_model_int4
+from isocline_infer.models.int4_native_model import NativeInt4Linear
+from isocline_infer.models.quantization import Int8Linear
+from isocline_infer.models.mixed_quantization import quantize_mixed_model
+from isocline_infer.models.native_mixed_policy import PROJECTIONS
+from isocline_infer.models.quantized_checkpoint import (
     MODES,WEIGHTS,MANIFEST,checkpoint_policy,load_quantized_checkpoint,
     save_quantized_checkpoint,activate_checkpoint_backends,sha256,
 )
-from nanoserve.models.weight_loader import load_model
+from isocline_infer.models.weight_loader import load_model
 
 
 @pytest.fixture
 def source(tmp_path,monkeypatch):
-    for flag in ("NANOSERVE_NATIVE_RMSNORM","NANOSERVE_FUSED_RESIDUAL_RMSNORM",
-                 "NANOSERVE_FUSED_SWIGLU","NANOSERVE_NATIVE_PAGED_ATTENTION"):
+    for flag in ("ISOCLINE_INFER_NATIVE_RMSNORM","ISOCLINE_INFER_FUSED_RESIDUAL_RMSNORM",
+                 "ISOCLINE_INFER_FUSED_SWIGLU","ISOCLINE_INFER_NATIVE_PAGED_ATTENTION"):
         monkeypatch.setenv(flag,"0")
-    monkeypatch.setenv("NANOSERVE_INT4_BACKEND","reference")
-    monkeypatch.setenv("NANOSERVE_INT8_BACKEND","reference")
-    monkeypatch.delenv("NANOSERVE_QUANTIZED_CHECKPOINT",raising=False)
+    monkeypatch.setenv("ISOCLINE_INFER_INT4_BACKEND","reference")
+    monkeypatch.setenv("ISOCLINE_INFER_INT8_BACKEND","reference")
+    monkeypatch.delenv("ISOCLINE_INFER_QUANTIZED_CHECKPOINT",raising=False)
     # hidden size is divisible by heads, but K is a partial INT4 group.
     config=ModelConfig(vocab_size=64,hidden_size=32,intermediate_size=80,
         num_hidden_layers=2,num_attention_heads=4,num_key_value_heads=2,
@@ -99,8 +99,8 @@ def packed(source,tmp_path):
 
 def test_external_assets_loader(packed,source,monkeypatch):
     out,_,original=packed
-    monkeypatch.setenv("NANOSERVE_QUANTIZED_CHECKPOINT",str(out))
-    monkeypatch.setenv("NANOSERVE_WEIGHT_QUANTIZATION","checkpoint")
+    monkeypatch.setenv("ISOCLINE_INFER_QUANTIZED_CHECKPOINT",str(out))
+    monkeypatch.setenv("ISOCLINE_INFER_WEIGHT_QUANTIZATION","checkpoint")
     assert not list(source[0].glob("model*.safetensors"))
     model=load_model(source[0],device="cpu",dtype=torch.float16)
     assert_state(original,model)

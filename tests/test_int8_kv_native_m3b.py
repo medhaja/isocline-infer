@@ -1,9 +1,9 @@
 """Native write/decode parity and graph replay on the target GPU."""
 import pytest
 import torch
-from nanoserve.kernels import int8_kv_native as native
-from nanoserve.memory.int8_kv_layout import Int8KVLayout
-from nanoserve.memory.int8_kv_reference import Int8PagedKVStorage,reference_gqa_decode
+from isocline_infer.kernels import int8_kv_native as native
+from isocline_infer.memory.int8_kv_layout import Int8KVLayout
+from isocline_infer.memory.int8_kv_reference import Int8PagedKVStorage,reference_gqa_decode
 
 pytestmark=pytest.mark.skipif(not torch.cuda.is_available(),reason="CUDA required")
 

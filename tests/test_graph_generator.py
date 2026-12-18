@@ -2,19 +2,19 @@
 import pytest
 import torch
 
-from nanoserve.config import ModelConfig
+from isocline_infer.config import ModelConfig
 
-from nanoserve.models.qwen import QwenForCausalLM
+from isocline_infer.models.qwen import QwenForCausalLM
 
-from nanoserve.engine.graph_executor import (
+from isocline_infer.engine.graph_executor import (
     CUDAGraphExecutor
 )
 
-from nanoserve.engine.graph_generator import (
+from isocline_infer.engine.graph_generator import (
     GraphGenerator
 )
 
-from nanoserve.engine.graph_sampler import (
+from isocline_infer.engine.graph_sampler import (
     SamplingConfig
 )
 

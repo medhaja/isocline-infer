@@ -5,11 +5,11 @@ import math
 import torch
 from torch import nn
 from benchmarks.benchmark_int4_gemm_splitk import measure
-from nanoserve.kernels.int4_tiled_profile import ROWS,SHAPES
-from nanoserve.kernels.int4_dispatch_profile import DispatchProfile
-from nanoserve.models.int4_native_model import ModelInt4Dispatch,NativeInt4Linear
-from nanoserve.models.int4_tiled_dispatch import TiledModelInt4Dispatch
-from nanoserve.models.int4_quantization import Int4Linear
+from isocline_infer.kernels.int4_tiled_profile import ROWS,SHAPES
+from isocline_infer.kernels.int4_dispatch_profile import DispatchProfile
+from isocline_infer.models.int4_native_model import ModelInt4Dispatch,NativeInt4Linear
+from isocline_infer.models.int4_tiled_dispatch import TiledModelInt4Dispatch
+from isocline_infer.models.int4_quantization import Int4Linear
 
 def emit(**r):print(json.dumps(r,allow_nan=False),flush=True)
 

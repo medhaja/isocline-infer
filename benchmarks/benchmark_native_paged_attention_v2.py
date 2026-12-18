@@ -1,9 +1,9 @@
-"""Graph benchmark against the current NanoServe vectorized decode implementation."""
+"""Graph benchmark against the current Isocline Infer vectorized decode implementation."""
 import statistics
 import torch
-from nanoserve.models.paged_attention import vectorized_decode_attention
-from nanoserve.kernels.native_paged_attention import load_extension as load_v1
-from nanoserve.kernels.native_paged_attention_v2 import load_extension as load_v2
+from isocline_infer.models.paged_attention import vectorized_decode_attention
+from isocline_infer.kernels.native_paged_attention import load_extension as load_v1
+from isocline_infer.kernels.native_paged_attention_v2 import load_extension as load_v2
 
 OPS=8
 REPLAYS=100

@@ -1,7 +1,7 @@
 
 import torch
 
-from nanoserve.models.attention import Attention
+from isocline_infer.models.attention import Attention
 
 
 def benchmark(num_kv_heads, seq_len):

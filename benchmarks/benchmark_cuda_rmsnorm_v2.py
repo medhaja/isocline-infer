@@ -4,7 +4,7 @@ import statistics
 import torch
 import torch.nn.functional as F
 
-from nanoserve.kernels.rmsnorm import load_extension
+from isocline_infer.kernels.rmsnorm import load_extension
 
 
 EPS = 1e-6
@@ -140,7 +140,7 @@ def main():
     kernel = load_extension()
 
     print("=" * 100)
-    print("NanoServe RMSNorm Benchmark V2")
+    print("Isocline Infer RMSNorm Benchmark V2")
     print("=" * 100)
 
     print("GPU:", torch.cuda.get_device_name(0))

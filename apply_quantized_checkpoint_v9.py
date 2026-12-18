@@ -6,14 +6,14 @@ from pathlib import Path
 import shutil
 import tempfile
 
-TARGET=Path("nanoserve/models/weight_loader.py")
-MARKER="# NANOSERVE_PACKED_CHECKPOINT_V9"
+TARGET=Path("isocline_infer/models/weight_loader.py")
+MARKER="# ISOCLINE_INFER_PACKED_CHECKPOINT_V9"
 OLD='    if weight_quantization not in ("fp16", "int8", "int4", "mixed"):\n'
-NEW='''    # NANOSERVE_PACKED_CHECKPOINT_V9
+NEW='''    # ISOCLINE_INFER_PACKED_CHECKPOINT_V9
     if weight_quantization == "checkpoint":
-        from nanoserve.models.quantized_checkpoint import load_quantized_checkpoint
+        from isocline_infer.models.quantized_checkpoint import load_quantized_checkpoint
 
-        checkpoint_path = os.environ.get("NANOSERVE_QUANTIZED_CHECKPOINT") or model_path
+        checkpoint_path = os.environ.get("ISOCLINE_INFER_QUANTIZED_CHECKPOINT") or model_path
         return load_quantized_checkpoint(
             checkpoint_path, assets_path=model_path, device=device, dtype=dtype
         )
@@ -28,7 +28,7 @@ def transform(source):
         if NEW in source and ERR_NEW in source:
             return source
         raise RuntimeError("V9 marker found with differing source; no changes made")
-    if "# NANOSERVE_MIXED_NATIVE_V7" not in source:
+    if "# ISOCLINE_INFER_MIXED_NATIVE_V7" not in source:
         raise RuntimeError("V7 mixed loader required")
     for old,new in ((OLD,NEW),(ERR_OLD,ERR_NEW)):
         if source.count(old)!=1:

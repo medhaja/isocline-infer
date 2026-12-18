@@ -1,5 +1,5 @@
-from nanoserve.models.weight_loader import load_model
-from nanoserve.memory.budget import estimate_cache_capacity
+from isocline_infer.models.weight_loader import load_model
+from isocline_infer.memory.budget import estimate_cache_capacity
 
 model = load_model("models/qwen-0.5b")
 

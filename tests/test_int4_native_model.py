@@ -7,16 +7,16 @@ import torch
 from torch import nn
 from safetensors.torch import save_file
 
-from nanoserve.models import weight_loader
-from nanoserve.models.int4_quantization import Int4Linear
-from nanoserve.models.quantization import Int8Linear
-from nanoserve.models.int4_native_model import (
+from isocline_infer.models import weight_loader
+from isocline_infer.models.int4_quantization import Int4Linear
+from isocline_infer.models.quantization import Int8Linear
+from isocline_infer.models.int4_native_model import (
     NativeInt4Linear, prepare_int4_backend, enable_native_model_int4,
 )
-from nanoserve.kernels.int4_dispatch_profile import DispatchProfile
+from isocline_infer.kernels.int4_dispatch_profile import DispatchProfile
 
 CUDA = pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA required")
-PROFILE_PATH = os.environ.get("NANOSERVE_INT4_DISPATCH_PROFILE","int4_dispatch_sm86_g64.json")
+PROFILE_PATH = os.environ.get("ISOCLINE_INFER_INT4_DISPATCH_PROFILE","int4_dispatch_sm86_g64.json")
 
 
 class TinyQwen(nn.Module):
@@ -53,15 +53,15 @@ def checkpoint(tmp_path,monkeypatch):
     save_file(state,str(tmp_path/"model.safetensors"))
     monkeypatch.setattr(weight_loader,"ModelConfig",SimpleNamespace(from_pretrained=lambda _:cfg))
     monkeypatch.setattr(weight_loader,"QwenForCausalLM",TinyQwen)
-    monkeypatch.setenv("NANOSERVE_INT4_GROUP_SIZE","64")
-    monkeypatch.setenv("NANOSERVE_INT8_BACKEND","reference")
-    monkeypatch.setenv("NANOSERVE_INT4_DISPATCH_PROFILE",PROFILE_PATH)
+    monkeypatch.setenv("ISOCLINE_INFER_INT4_GROUP_SIZE","64")
+    monkeypatch.setenv("ISOCLINE_INFER_INT8_BACKEND","reference")
+    monkeypatch.setenv("ISOCLINE_INFER_INT4_DISPATCH_PROFILE",PROFILE_PATH)
     return tmp_path
 
 
 @pytest.mark.parametrize("mode,n4,n8",[("fp16",0,0),("int8",0,14),("int4",14,0)])
 def test_reference_modes(checkpoint,monkeypatch,mode,n4,n8):
-    monkeypatch.setenv("NANOSERVE_INT4_BACKEND","reference" if mode=="int4" else "invalid")
+    monkeypatch.setenv("ISOCLINE_INFER_INT4_BACKEND","reference" if mode=="int4" else "invalid")
     model=weight_loader.load_model(checkpoint,device="cpu",dtype=torch.float16,
                                    weight_quantization=mode)
     assert sum(isinstance(m,Int4Linear) for m in model.modules())==n4
@@ -72,7 +72,7 @@ def test_reference_modes(checkpoint,monkeypatch,mode,n4,n8):
 
 @pytest.mark.parametrize("backend",["invalid","adaptive"])
 def test_reject_unsupported_cpu(checkpoint,monkeypatch,backend):
-    monkeypatch.setenv("NANOSERVE_INT4_BACKEND",backend)
+    monkeypatch.setenv("ISOCLINE_INFER_INT4_BACKEND",backend)
     with pytest.raises(ValueError,match="INT4"):
         weight_loader.load_model(checkpoint,device="cpu",weight_quantization="int4")
 
@@ -86,9 +86,9 @@ def dispatch():
 @CUDA
 @torch.no_grad()
 def test_real_loader_adaptive(checkpoint, monkeypatch):
-    monkeypatch.setenv("NANOSERVE_INT4_BACKEND","reference")
+    monkeypatch.setenv("ISOCLINE_INFER_INT4_BACKEND","reference")
     ref=weight_loader.load_model(checkpoint,device="cuda",weight_quantization="int4")
-    monkeypatch.setenv("NANOSERVE_INT4_BACKEND","adaptive")
+    monkeypatch.setenv("ISOCLINE_INFER_INT4_BACKEND","adaptive")
     native=weight_loader.load_model(checkpoint,device="cuda",weight_quantization="int4")
     assert sum(isinstance(m,NativeInt4Linear) for m in native.modules())==14
     assert ref.state_dict().keys()==native.state_dict().keys()

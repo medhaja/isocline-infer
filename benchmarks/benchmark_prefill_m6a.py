@@ -9,7 +9,7 @@ from pathlib import Path
 
 import torch
 
-from nanoserve.models.prefill_attention import prefill_attention, prefill_stats, reset_prefill_stats
+from isocline_infer.models.prefill_attention import prefill_attention, prefill_stats, reset_prefill_stats
 
 
 def emit(**row):
@@ -74,11 +74,11 @@ def micro(repeats):
 
 @torch.inference_mode()
 def model_bench(a):
-    from nanoserve.server.config import ServerConfig
-    from nanoserve.models.weight_loader import load_model
-    from nanoserve.models.tokenizer import Tokenizer
-    from nanoserve.engine.batch_executor import BatchedModelExecutor
-    from nanoserve.engine.batch import BatchItem
+    from isocline_infer.server.config import ServerConfig
+    from isocline_infer.models.weight_loader import load_model
+    from isocline_infer.models.tokenizer import Tokenizer
+    from isocline_infer.engine.batch_executor import BatchedModelExecutor
+    from isocline_infer.engine.batch import BatchItem
     cfg=ServerConfig()
     model=load_model(a.model or cfg.model_path,weight_quantization="fp16").eval()
     tok=Tokenizer(a.model or cfg.model_path)
@@ -88,7 +88,7 @@ def model_bench(a):
     ids=list(tok.encode_chat([{"role":"user","content":text}]))
     rows=[]
     for kv in a.kv:
-        os.environ["NANOSERVE_KV_CACHE_DTYPE"]=kv
+        os.environ["ISOCLINE_INFER_KV_CACHE_DTYPE"]=kv
         ex=BatchedModelExecutor(model,num_blocks=272,block_size=16)
         # This is the packed executor (same attention route as HTTP serving),
         # no prefix reuse and no speculative decode; compare identical inputs.
@@ -96,7 +96,7 @@ def model_bench(a):
             prompt=ids[:length]
             assert len(prompt)==length
             def run(mode):
-                os.environ["NANOSERVE_PREFILL_ATTENTION"]=mode
+                os.environ["ISOCLINE_INFER_PREFILL_ATTENTION"]=mode
                 state=ex.create_request("p")
                 checkpoints=[]
                 try:
@@ -141,8 +141,8 @@ def main():
     p.add_argument("--output",default="v2_m6a_summary.json")
     a=p.parse_args()
     if not 1<=a.repeats<=10:p.error("repeats must be 1..10")
-    os.environ.update(NANOSERVE_BATCHED_GRAPH="0",NANOSERVE_VECTORIZED_DECODE="1",
-                      NANOSERVE_INT8_KV_DECODE="native",NANOSERVE_MIXED_KV_DECODE="native")
+    os.environ.update(ISOCLINE_INFER_BATCHED_GRAPH="0",ISOCLINE_INFER_VECTORIZED_DECODE="1",
+                      ISOCLINE_INFER_INT8_KV_DECODE="native",ISOCLINE_INFER_MIXED_KV_DECODE="native")
     if not torch.cuda.is_available():raise RuntimeError("CUDA required")
     emit(stage="device",gpu=torch.cuda.get_device_name(),torch=str(torch.__version__))
     micro_rows=micro(a.repeats)

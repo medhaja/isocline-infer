@@ -1,4 +1,6 @@
-# NanoServe V2 M8A — Native FP32-accumulating D128 paged decode attention
+# Isocline Infer V2 M8A — Native FP32-accumulating D128 paged decode attention
+
+> Historical milestone notes. The current repository already includes these changes. Do not reapply the old patch-installation commands; original hash-bound installers are archived under `history/v2_pre_rebrand/patches/`.
 
 M7B validated long context CUDA graphs in five of six HTTP comparisons.
 1.5B at concurrent four requests produced one different response under the
@@ -6,7 +8,7 @@ M7B validated long context CUDA graphs in five of six HTTP comparisons.
 gated native decode implementation and same-history quality diagnostics.
 
 ## Kernel
-New standalone JIT extension: nanoserve_native_paged_attention_d128.
+New standalone JIT extension: isocline_infer_native_paged_attention_d128.
 One CUDA CTA/request/query head/64-position partition; four warps perform
 FP32 dot products and online softmax with FP32 value accumulation. A second
 warp kernel merges unnormalized partials using a common maximum. FP16 output
@@ -20,9 +22,9 @@ It is deliberately experimental; the relative performance is unknown until
 measured, and GQA heads currently read the same KV independently.
 
 ## Opt-in
-    NANOSERVE_ATTENTION_PRECISION=fp32
-    NANOSERVE_NATIVE_PAGED_ATTENTION_D128=1
-    NANOSERVE_KV_CACHE_DTYPE=fp16
+    ISOCLINE_INFER_ATTENTION_PRECISION=fp32
+    ISOCLINE_INFER_NATIVE_PAGED_ATTENTION_D128=1
+    ISOCLINE_INFER_KV_CACHE_DTYPE=fp16
 
 The new dispatch is only possible under FP32 attention policy; legacy
 attention and old native flags retain their existing interpretation.
@@ -62,7 +64,7 @@ Compressed cache formats and unsupported metadata use established fallback.
 ## Install from repository root
     python apply_native_d128_m8a.py --check
     python apply_native_d128_m8a.py
-    python -u -m nanoserve.kernels.native_paged_attention_d128
+    python -u -m isocline_infer.kernels.native_paged_attention_d128
     python -m pytest tests/test_native_d128_m8a.py tests/test_attention_precision_m7a1.py tests/test_long_graph_m7b.py -v
     python -u -m benchmarks.benchmark_native_d128_m8a
 

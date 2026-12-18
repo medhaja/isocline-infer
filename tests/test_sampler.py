@@ -2,7 +2,7 @@
 import pytest
 import torch
 
-from nanoserve.engine.sampler import sample
+from isocline_infer.engine.sampler import sample
 
 
 def test_greedy():

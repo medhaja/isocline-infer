@@ -6,9 +6,9 @@ import torch
 
 from transformers import AutoModelForCausalLM
 
-from nanoserve.models.weight_loader import load_model
-from nanoserve.models.tokenizer import Tokenizer
-from nanoserve.engine.generator import Generator
+from isocline_infer.models.weight_loader import load_model
+from isocline_infer.models.tokenizer import Tokenizer
+from isocline_infer.engine.generator import Generator
 
 
 MODEL_PATH = "models/qwen-0.5b"
@@ -73,7 +73,7 @@ def main():
         max_new_tokens=4
     )
 
-    print("\nNanoServe baseline")
+    print("\nIsocline Infer baseline")
 
     for tokens in prompts:
 
@@ -84,7 +84,7 @@ def main():
         )
 
         report(
-            "NanoServe no cache",
+            "Isocline Infer no cache",
             len(tokens),
             result.generated_tokens,
             result.total_latency_ms / 1000

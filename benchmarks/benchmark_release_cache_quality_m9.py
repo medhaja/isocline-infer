@@ -14,27 +14,27 @@ def main():
     a=p.parse_args()
     if not 2<=a.steps<=32:p.error("Invalid step count")
     for k in tuple(os.environ):
-        if k.startswith("NANOSERVE_"):del os.environ[k]
-    os.environ.update(NANOSERVE_WEIGHT_QUANTIZATION="int4",NANOSERVE_INT4_BACKEND="adaptive",
-        NANOSERVE_INT4_GROUP_SIZE="64",NANOSERVE_INT4_DISPATCH_PROFILE=str(Path(a.profile).resolve()),
-        NANOSERVE_BATCHED_GRAPH="1",NANOSERVE_PADDED_GRAPH="1",NANOSERVE_GRAPH_GREEDY="0",
-        NANOSERVE_REUSE_GRAPH_METADATA="1",NANOSERVE_MAX_DECODE_GRAPHS="6",
-        NANOSERVE_MAX_CONTEXT_PADDING_RATIO="3",NANOSERVE_GRAPH_MAX_CONTEXT="512",
-        NANOSERVE_LONG_GRAPH_MAX_BATCH="4",NANOSERVE_VECTORIZED_DECODE="1",
-        NANOSERVE_NATIVE_PAGED_ATTENTION="0",NANOSERVE_NATIVE_PAGED_ATTENTION_D128="0",
-        NANOSERVE_ATTENTION_PRECISION="legacy",NANOSERVE_PREFILL_ATTENTION="reference",
-        NANOSERVE_NATIVE_RMSNORM="1",NANOSERVE_FUSED_RESIDUAL_RMSNORM="1",
-        NANOSERVE_FUSED_SWIGLU="1",NANOSERVE_INT8_KV_DECODE="native")
+        if k.startswith("ISOCLINE_INFER_"):del os.environ[k]
+    os.environ.update(ISOCLINE_INFER_WEIGHT_QUANTIZATION="int4",ISOCLINE_INFER_INT4_BACKEND="adaptive",
+        ISOCLINE_INFER_INT4_GROUP_SIZE="64",ISOCLINE_INFER_INT4_DISPATCH_PROFILE=str(Path(a.profile).resolve()),
+        ISOCLINE_INFER_BATCHED_GRAPH="1",ISOCLINE_INFER_PADDED_GRAPH="1",ISOCLINE_INFER_GRAPH_GREEDY="0",
+        ISOCLINE_INFER_REUSE_GRAPH_METADATA="1",ISOCLINE_INFER_MAX_DECODE_GRAPHS="6",
+        ISOCLINE_INFER_MAX_CONTEXT_PADDING_RATIO="3",ISOCLINE_INFER_GRAPH_MAX_CONTEXT="512",
+        ISOCLINE_INFER_LONG_GRAPH_MAX_BATCH="4",ISOCLINE_INFER_VECTORIZED_DECODE="1",
+        ISOCLINE_INFER_NATIVE_PAGED_ATTENTION="0",ISOCLINE_INFER_NATIVE_PAGED_ATTENTION_D128="0",
+        ISOCLINE_INFER_ATTENTION_PRECISION="legacy",ISOCLINE_INFER_PREFILL_ATTENTION="reference",
+        ISOCLINE_INFER_NATIVE_RMSNORM="1",ISOCLINE_INFER_FUSED_RESIDUAL_RMSNORM="1",
+        ISOCLINE_INFER_FUSED_SWIGLU="1",ISOCLINE_INFER_INT8_KV_DECODE="native")
     import torch
-    from nanoserve.server.config import ServerConfig
-    from nanoserve.models.weight_loader import load_model
-    from nanoserve.models.int4_native_model import NativeInt4Linear
-    from nanoserve.models.tokenizer import Tokenizer
-    from nanoserve.engine.batch_executor import BatchedModelExecutor
-    from nanoserve.engine.batch import BatchItem
-    from nanoserve.memory.int8_group_paged_cache import GroupInt8PagedKVCache
-    from nanoserve.memory.mixed_kv_native_cache import NativeMixedKVCache
-    from nanoserve.kernels.preload import preload_cuda_extensions
+    from isocline_infer.server.config import ServerConfig
+    from isocline_infer.models.weight_loader import load_model
+    from isocline_infer.models.int4_native_model import NativeInt4Linear
+    from isocline_infer.models.tokenizer import Tokenizer
+    from isocline_infer.engine.batch_executor import BatchedModelExecutor
+    from isocline_infer.engine.batch import BatchItem
+    from isocline_infer.memory.int8_group_paged_cache import GroupInt8PagedKVCache
+    from isocline_infer.memory.mixed_kv_native_cache import NativeMixedKVCache
+    from isocline_infer.kernels.preload import preload_cuda_extensions
     from benchmarks.benchmark_mixed_kv_quality_m4b import ORIGINAL,HOLDOUT,summarize
     if not torch.cuda.is_available():raise RuntimeError("CUDA required")
     torch.set_num_threads(1);torch.set_num_interop_threads(1)
@@ -49,8 +49,8 @@ def main():
 
     @torch.inference_mode()
     def run(mode,initial,history=None):
-        os.environ["NANOSERVE_KV_CACHE_DTYPE"]=mode
-        os.environ["NANOSERVE_MIXED_KV_DECODE"]="native" if mode=="k8g8_v4a16" else "reference"
+        os.environ["ISOCLINE_INFER_KV_CACHE_DTYPE"]=mode
+        os.environ["ISOCLINE_INFER_MIXED_KV_DECODE"]="native" if mode=="k8g8_v4a16" else "reference"
         ex=BatchedModelExecutor(model,num_blocks=64,block_size=16)
         if mode=="int8_g32":
             assert isinstance(ex.cache,GroupInt8PagedKVCache) and ex.cache.decode_backend=="native"

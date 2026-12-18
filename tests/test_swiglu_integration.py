@@ -3,8 +3,8 @@ import pytest
 import torch
 import torch.nn.functional as F
 
-from nanoserve.models import swiglu_activation as sw
-from nanoserve.models.mlp import SwiGLU
+from isocline_infer.models import swiglu_activation as sw
+from isocline_infer.models.mlp import SwiGLU
 
 
 pytestmark = pytest.mark.skipif(
@@ -215,7 +215,7 @@ def test_mlp_fused_parity(
         dtype=torch.float16,
     )
 
-    # Original NanoServe MLP reference.
+    # Original Isocline Infer MLP reference.
 
     gate = mlp.gate_proj(x)
     up = mlp.up_proj(x)

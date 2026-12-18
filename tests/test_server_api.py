@@ -4,9 +4,9 @@ import pytest
 
 from fastapi.testclient import TestClient
 
-from nanoserve.server.app import create_app
+from isocline_infer.server.app import create_app
 
-from nanoserve.server.config import ServerConfig
+from isocline_infer.server.config import ServerConfig
 
 
 MODEL = "qwen2.5-0.5b"

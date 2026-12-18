@@ -1,4 +1,6 @@
-# NanoServe V2-M7A1: FP16 attention stability diagnostic
+# Isocline Infer V2-M7A1: FP16 attention stability diagnostic
+
+> Historical milestone notes. The current repository already includes these changes. Do not reapply the old patch-installation commands; original hash-bound installers are archived under `history/v2_pre_rebrand/patches/`.
 
 M7A loaded Qwen2.5-1.5B but both native and reference packed-model output
 appeared nonfinite and generation collapsed to token zero. Qwen2.5-3B passed.
@@ -7,7 +9,7 @@ converting to FP32 only after an overflow. This remains a hypothesis until
 diagnosed on the affected checkpoint.
 
 This patch adds an opt-in reference FP32 attention mode:
-  NANOSERVE_ATTENTION_PRECISION=fp32
+  ISOCLINE_INFER_ATTENTION_PRECISION=fp32
 Default is legacy (all established behavior unchanged).
 
 FP32 mode casts Q/K to FP32 BEFORE contraction, uses FP32 score scaling,
@@ -38,7 +40,7 @@ argmax, nondegeneration, exact eager/graph outputs and replay parity.
 No performance claim is made by the repair test.
 
 If both direct and packed quality gates pass, rerun the earlier M7A benchmark
-with NANOSERVE_ATTENTION_PRECISION=fp32 for the 1.5B model only. Keep 3B on its
+with ISOCLINE_INFER_ATTENTION_PRECISION=fp32 for the 1.5B model only. Keep 3B on its
 validated legacy path with the variable unset. If repair fails, the trace
 will indicate whether projection, RoPE, MLP, residual, or attention math
 requires investigation instead. Do not use a model with nonfinite logits

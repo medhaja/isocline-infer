@@ -1,9 +1,9 @@
 
 import pytest
 
-from nanoserve.models.weight_loader import load_model
-from nanoserve.models.tokenizer import Tokenizer
-from nanoserve.engine.generator import Generator
+from isocline_infer.models.weight_loader import load_model
+from isocline_infer.models.tokenizer import Tokenizer
+from isocline_infer.engine.generator import Generator
 
 
 @pytest.fixture(scope="module")

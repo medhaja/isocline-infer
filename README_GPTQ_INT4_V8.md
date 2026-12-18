@@ -1,4 +1,6 @@
-# NanoServe INT4 V8 — block-diagonal GPTQ-style calibration experiment
+# Isocline Infer INT4 V8 — block-diagonal GPTQ-style calibration experiment
+
+> Historical milestone notes. The current repository already includes these changes. Do not reapply the old patch-installation commands; original hash-bound installers are archived under `history/v2_pre_rebrand/patches/`.
 
 Requires V5 native INT4 model integration, the existing activation-weighted
 INT4 calibration module, V7 mixed precision modules/benchmark, and the
@@ -31,7 +33,7 @@ with no additional calibration buffers in the model.
 
 ## Validation
 
-From your NanoServe root, with the existing CUDA environment initialized and
+From your Isocline Infer root, with the existing CUDA environment initialized and
 no competing server:
 
     python -m pytest tests/test_int4_gptq.py -v

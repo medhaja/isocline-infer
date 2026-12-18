@@ -11,6 +11,8 @@ import subprocess
 import sys
 import time
 
+from isocline_infer.checkpoint_format import read_checkpoint_metadata, resolve_checkpoint_path
+
 SMALL_PROFILES={
     "fp16_weights_fp16_kv": ("fp16","fp16",192.0),
     "int8_weights_fp16_kv": ("int8","fp16",192.0),
@@ -79,8 +81,8 @@ def summarize_small(rows,expected,quality=None):
 
 def run_small(a,report,folder):
     from benchmarks.benchmark_release_serving import COMMON,run_one
-    from nanoserve.server.config import ServerConfig
-    from nanoserve.config import ModelConfig
+    from isocline_infer.server.config import ServerConfig
+    from isocline_infer.config import ModelConfig
     cfg=ServerConfig()
     expected=dict(model_name="qwen2.5-0.5b",num_blocks=1024,block_size=16,max_running_requests=32,
                   max_batched_tokens=256,prefill_chunk_size=128,max_pending_requests=64,
@@ -118,21 +120,20 @@ def run_small(a,report,folder):
     profiles=dict(SMALL_PROFILES)
     # Optional V1 GPTQ-style packed checkpoint: include if present/valid,
     # otherwise record omission rather than silently substituting weights.
-    checkpoint=Path(a.checkpoint_root)/"gptq_block"
-    manifest=checkpoint/"nanoserve_checkpoint.json"
-    if manifest.is_file() and (checkpoint/"nanoserve.safetensors").is_file():
-        info=json.loads(manifest.read_text(encoding="utf-8"))
-        if info.get("mode")!="gptq_block" or info.get("format")!="nanoserve-packed-v1" or info.get("group_size")!=64:
+    checkpoint=resolve_checkpoint_path(Path(a.checkpoint_root)/"gptq_block")
+    if checkpoint.exists():
+        info, _ = read_checkpoint_metadata(checkpoint)
+        if info.get("mode")!="gptq_block" or info.get("format")!="isocline-infer-packed-v1" or info.get("group_size")!=64:
             raise RuntimeError("Unexpected GPTQ-style checkpoint manifest")
         profiles["gptq_style_int4_fp16_kv"]=("gptq_block","fp16",192.)
         report["gptq_checkpoint"]="included"
     else:
         report["gptq_checkpoint"]="omitted: local V9 GPTQ-style checkpoint not found"
     old=dict(COMMON)
-    COMMON.update(NANOSERVE_ATTENTION_PRECISION="legacy",NANOSERVE_GRAPH_MAX_CONTEXT="512",
-                  NANOSERVE_LONG_GRAPH_MAX_BATCH="4",NANOSERVE_NATIVE_PAGED_ATTENTION_D128="0",
-                  NANOSERVE_PREFILL_ATTENTION="reference",NANOSERVE_NATIVE_PAGED_ATTENTION="0",
-                  NANOSERVE_INT8_KV_DECODE="native")
+    COMMON.update(ISOCLINE_INFER_ATTENTION_PRECISION="legacy",ISOCLINE_INFER_GRAPH_MAX_CONTEXT="512",
+                  ISOCLINE_INFER_LONG_GRAPH_MAX_BATCH="4",ISOCLINE_INFER_NATIVE_PAGED_ATTENTION_D128="0",
+                  ISOCLINE_INFER_PREFILL_ATTENTION="reference",ISOCLINE_INFER_NATIVE_PAGED_ATTENTION="0",
+                  ISOCLINE_INFER_INT8_KV_DECODE="native")
     root=Path.cwd()
     expected_count={n:a.repeats for n in profiles}
     report["small_profiles"]=list(profiles)
@@ -142,8 +143,8 @@ def run_small(a,report,folder):
             if trial%2==0:names.reverse()
             for name in names:
                 weight,kv,pool=profiles[name]
-                COMMON["NANOSERVE_KV_CACHE_DTYPE"]=kv
-                COMMON["NANOSERVE_MIXED_KV_DECODE"]="native" if kv=="k8g8_v4a16" else "reference"
+                COMMON["ISOCLINE_INFER_KV_CACHE_DTYPE"]=kv
+                COMMON["ISOCLINE_INFER_MIXED_KV_DECODE"]="native" if kv=="k8g8_v4a16" else "reference"
                 sub=folder/name
                 sub.mkdir(exist_ok=True)
                 print(f"M9 0.5B fixed32 profile {name} trial {trial}",flush=True)
@@ -230,7 +231,7 @@ def run_large(a,report,folder):
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--profile",default="int4_dispatch_sm86_g64.json")
-    p.add_argument("--checkpoint-root",default="checkpoints/nanoserve_v9")
+    p.add_argument("--checkpoint-root",default="checkpoints/isocline_infer_v9")
     p.add_argument("--m4c-quality",default="v2_m4c_quality_summary.json")
     p.add_argument("--regression",default="v2_m9_regression_summary.json")
     p.add_argument("--model-1-5b",default="models/qwen-1.5b")
@@ -252,7 +253,7 @@ def main():
     if not regression.get("all_tests_passed"):p.error("Full regression gate not passed")
     # Apply only to this benchmark process and its children.
     for k in tuple(os.environ):
-        if k.startswith("NANOSERVE_"):del os.environ[k]
+        if k.startswith("ISOCLINE_INFER_"):del os.environ[k]
     os.environ.pop("CUDA_LAUNCH_BLOCKING",None)
     os.environ.update(PYTHONUTF8="1",PYTHONIOENCODING="utf-8")
     folder=Path(a.output_dir).resolve()

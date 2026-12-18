@@ -1,7 +1,7 @@
 """Runs without PyTorch or CUDA."""
 import unittest
 from types import SimpleNamespace
-from nanoserve.models.int4_model_policy import select_model_backend
+from isocline_infer.models.int4_model_policy import select_model_backend
 from apply_int4_native_v5 import transform
 
 
@@ -31,9 +31,9 @@ class TestInstall(unittest.TestCase):
 from pathlib import Path
 def load_model(model_path,device="cuda",dtype=None,weight_quantization=None):
     model_path = Path(model_path)
-    # NANOSERVE_INT4_REFERENCE_V1
+    # ISOCLINE_INFER_INT4_REFERENCE_V1
     if weight_quantization == "int4":
-        group_size = int(os.environ.get("NANOSERVE_INT4_GROUP_SIZE", "128"))
+        group_size = int(os.environ.get("ISOCLINE_INFER_INT4_GROUP_SIZE", "128"))
         report = quantize_model_int4(model, group_size)
         print(f"Weight quantization: INT4 reference (group_size={group_size})")
     return model
@@ -48,7 +48,7 @@ def load_model(model_path,device="cuda",dtype=None,weight_quantization=None):
             transform(self.CLEAN.replace("model_path = Path(model_path)","model_path = model_path"))
     def test_reject_unpatched_loader(self):
         with self.assertRaises(RuntimeError):
-            transform(self.CLEAN.replace("# NANOSERVE_INT4_REFERENCE_V1",""))
+            transform(self.CLEAN.replace("# ISOCLINE_INFER_INT4_REFERENCE_V1",""))
 
 
 if __name__=="__main__":

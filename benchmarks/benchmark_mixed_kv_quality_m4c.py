@@ -7,8 +7,8 @@ from pathlib import Path
 import torch
 import torch.nn.functional as F
 
-from nanoserve.memory.mixed_kv_native_cache import NativeMixedKVCache, MODE
-from nanoserve.memory.mixed_kv_reference import MixedKVReferenceCache
+from isocline_infer.memory.mixed_kv_native_cache import NativeMixedKVCache, MODE
+from isocline_infer.memory.mixed_kv_reference import MixedKVReferenceCache
 from benchmarks.benchmark_mixed_kv_quality_m4b import ORIGINAL,HOLDOUT,CONTROL,emit,summarize
 
 ARMS=("mixed_native","mixed_dense","mixed_reference")
@@ -20,25 +20,25 @@ def main():
     p.add_argument("--output",default="v2_m4c_quality_summary.json")
     a=p.parse_args()
     if not 2<=a.steps<=32:p.error("steps must be 2..32")
-    os.environ.update(NANOSERVE_BATCHED_GRAPH="1",NANOSERVE_PADDED_GRAPH="1",
-                      NANOSERVE_REUSE_GRAPH_METADATA="1",NANOSERVE_MAX_DECODE_GRAPHS="6",
-                      NANOSERVE_MAX_CONTEXT_PADDING_RATIO="3",NANOSERVE_GRAPH_GREEDY="0",
-                      NANOSERVE_VECTORIZED_DECODE="1",NANOSERVE_NATIVE_PAGED_ATTENTION="0",
-                      NANOSERVE_INT8_KV_DECODE="native")
-    from nanoserve.server.config import ServerConfig
-    from nanoserve.models.weight_loader import load_model
-    from nanoserve.models.tokenizer import Tokenizer
-    from nanoserve.engine.batch_executor import BatchedModelExecutor
-    from nanoserve.engine.batch import BatchItem
-    from nanoserve.memory.int8_group_paged_cache import GroupInt8PagedKVCache
+    os.environ.update(ISOCLINE_INFER_BATCHED_GRAPH="1",ISOCLINE_INFER_PADDED_GRAPH="1",
+                      ISOCLINE_INFER_REUSE_GRAPH_METADATA="1",ISOCLINE_INFER_MAX_DECODE_GRAPHS="6",
+                      ISOCLINE_INFER_MAX_CONTEXT_PADDING_RATIO="3",ISOCLINE_INFER_GRAPH_GREEDY="0",
+                      ISOCLINE_INFER_VECTORIZED_DECODE="1",ISOCLINE_INFER_NATIVE_PAGED_ATTENTION="0",
+                      ISOCLINE_INFER_INT8_KV_DECODE="native")
+    from isocline_infer.server.config import ServerConfig
+    from isocline_infer.models.weight_loader import load_model
+    from isocline_infer.models.tokenizer import Tokenizer
+    from isocline_infer.engine.batch_executor import BatchedModelExecutor
+    from isocline_infer.engine.batch import BatchItem
+    from isocline_infer.memory.int8_group_paged_cache import GroupInt8PagedKVCache
     cfg=ServerConfig()
     model=load_model(cfg.model_path,weight_quantization="fp16").eval()
     tokenizer=Tokenizer(cfg.model_path)
     def run(arm,initial,history=None):
         mode=MODE if arm in ARMS else arm
         backend=arm.split("_",1)[1] if arm in ARMS else "reference"
-        os.environ["NANOSERVE_KV_CACHE_DTYPE"]=mode
-        os.environ["NANOSERVE_MIXED_KV_DECODE"]=backend
+        os.environ["ISOCLINE_INFER_KV_CACHE_DTYPE"]=mode
+        os.environ["ISOCLINE_INFER_MIXED_KV_DECODE"]=backend
         ex=BatchedModelExecutor(model,num_blocks=64,block_size=16)
         if arm in ("mixed_native","mixed_dense"):
             assert isinstance(ex.cache,NativeMixedKVCache)

@@ -6,8 +6,8 @@ import json
 import statistics
 import torch
 import torch.nn.functional as F
-from nanoserve.kernels.int8_gemv import forward, load_extension
-from nanoserve.models.quantization import quantize_per_channel_int8
+from isocline_infer.kernels.int8_gemv import forward, load_extension
+from isocline_infer.models.quantization import quantize_per_channel_int8
 
 
 def measure(fn, ops, replays, repeats):

@@ -1,5 +1,7 @@
 # Native INT4 split-K GEMM V3
 
+> Historical milestone notes. The current repository already includes these changes. Do not reapply the old patch-installation commands; original hash-bound installers are archived under `history/v2_pre_rebrand/patches/`.
+
 Standalone experimental W4A16. Requires installed INT4 reference/calibration,
 V1 and V2. Adds new source, no server/model integration or file overwrites.
 Uses the same signed packed nibble format and FP32 scales as V2, but partitions
@@ -10,15 +12,15 @@ tiles. Split=0 is an occupancy heuristic (four CTAs per SM target), not an
 autotuned optimum. Per-call partial workspace <=64 MiB; cumulative graph pools
 can be larger. No atomics or startup autotuning. SM70+ source, intended target SM86.
 
-Stop serving and run from NanoServe root:
+Stop serving and run from Isocline Infer root:
 ```powershell
-conda activate nanoserve
+# Activate your existing Python/CUDA development environment first.
 .\setup_cuda_env.ps1
 $env:TORCH_CUDA_ARCH_LIST = "8.6"
 $env:MAX_JOBS = "2"
-$env:NANOSERVE_WEIGHT_QUANTIZATION = "fp16"
-$env:NANOSERVE_INT8_BACKEND = "reference"
-python -m nanoserve.kernels.int4_gemm_splitk
+$env:ISOCLINE_INFER_WEIGHT_QUANTIZATION = "fp16"
+$env:ISOCLINE_INFER_INT8_BACKEND = "reference"
+python -m isocline_infer.kernels.int4_gemm_splitk
 cmd.exe /d /c "python -m pytest tests/test_int4_gemm_splitk.py -v 2>&1" | Tee-Object -FilePath int4_native_v3_tests.log
 cmd.exe /d /c "python -u -m benchmarks.benchmark_int4_gemm_splitk --group-size 64 2>&1" | Tee-Object -FilePath int4_native_v3_benchmark.log
 ```

@@ -12,6 +12,8 @@ import subprocess
 import sys
 import time
 
+from isocline_infer.checkpoint_format import read_checkpoint_metadata, resolve_checkpoint_path
+
 from benchmarks.benchmark_precision_serving import (
     COMMON,idle_port,wait_ready,ensure_graph_settings,stop_child,
     parse_benchmark,mode_env,verify_backend_log,
@@ -30,13 +32,13 @@ def release_env(base,mode,profile,checkpoint_root):
     if mode not in MODES:
         raise ValueError("Unknown benchmark precision")
     env=mode_env(base,mode if mode not in PACKED else "int4",profile)
-    env.pop("NANOSERVE_QUANTIZED_CHECKPOINT",None)
-    env.pop("NANOSERVE_MIXED_POLICY",None)
+    env.pop("ISOCLINE_INFER_QUANTIZED_CHECKPOINT",None)
+    env.pop("ISOCLINE_INFER_MIXED_POLICY",None)
     if mode in PACKED:
-        env.update(NANOSERVE_WEIGHT_QUANTIZATION="checkpoint",
-                   NANOSERVE_QUANTIZED_CHECKPOINT=str(Path(checkpoint_root)/mode),
-                   NANOSERVE_INT4_BACKEND="adaptive",
-                   NANOSERVE_INT8_BACKEND="adaptive")
+        env.update(ISOCLINE_INFER_WEIGHT_QUANTIZATION="checkpoint",
+                   ISOCLINE_INFER_QUANTIZED_CHECKPOINT=str(resolve_checkpoint_path(Path(checkpoint_root)/mode)),
+                   ISOCLINE_INFER_INT4_BACKEND="adaptive",
+                   ISOCLINE_INFER_INT8_BACKEND="adaptive")
     return env
 
 
@@ -125,12 +127,12 @@ def run_one(args,root,out,mode,workload,trial):
     if not idle_port(args.port):
         raise RuntimeError("Benchmark port is already in use; no other server was stopped")
     env=release_env(os.environ,mode,Path(args.profile).resolve(),Path(args.checkpoint_root).resolve())
-    selected=set(COMMON)|{"NANOSERVE_WEIGHT_QUANTIZATION","NANOSERVE_INT8_BACKEND",
-                          "NANOSERVE_INT4_BACKEND","NANOSERVE_INT4_DISPATCH_PROFILE",
-                          "NANOSERVE_QUANTIZED_CHECKPOINT"}
+    selected=set(COMMON)|{"ISOCLINE_INFER_WEIGHT_QUANTIZATION","ISOCLINE_INFER_INT8_BACKEND",
+                          "ISOCLINE_INFER_INT4_BACKEND","ISOCLINE_INFER_INT4_DISPATCH_PROFILE",
+                          "ISOCLINE_INFER_QUANTIZED_CHECKPOINT"}
     snapshot={k:env[k] for k in sorted(selected) if k in env}
-    snapshot["other_nanoserve_variable_names"]=sorted(
-        k for k in env if k.startswith("NANOSERVE_") and k not in selected)
+    snapshot["other_isocline_infer_variable_names"]=sorted(
+        k for k in env if k.startswith("ISOCLINE_INFER_") and k not in selected)
     (out/f"{stem}_env.json").write_text(json.dumps(snapshot,indent=2),encoding="utf-8")
     cmd=[sys.executable,"-u","run_server.py","--host","127.0.0.1",
          "--port",str(args.port),"--threads",str(args.threads),"--loop","selector"]
@@ -211,7 +213,7 @@ def write_results(out,results):
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--checkpoint-root",default="checkpoints/nanoserve_v9")
+    p.add_argument("--checkpoint-root",default="checkpoints/isocline_infer_v9")
     p.add_argument("--profile",default="int4_dispatch_sm86_g64.json")
     p.add_argument("--output-dir",default="release_serving_v10")
     p.add_argument("--modes",nargs="+",choices=MODES,default=list(MODES))
@@ -232,8 +234,8 @@ def main():
                  root/"benchmarks/benchmark_fixed_token_http.py",Path(a.profile)):
         if not path.is_file():p.error(f"Missing {path}")
     if not idle_port(a.port):p.error("Stop existing server before benchmarking")
-    from nanoserve.server.config import ServerConfig
-    from nanoserve.config import ModelConfig
+    from isocline_infer.server.config import ServerConfig
+    from isocline_infer.config import ModelConfig
     cfg=ServerConfig()
     expected=dict(model_name="qwen2.5-0.5b",num_blocks=1024,block_size=16,max_running_requests=32,
                   max_batched_tokens=256,prefill_chunk_size=128,max_pending_requests=64,
@@ -248,12 +250,12 @@ def main():
     checkpoints={}
     for mode in a.modes:
         if mode not in PACKED:continue
-        folder=Path(a.checkpoint_root)/mode
-        manifest=folder/"nanoserve_checkpoint.json"
-        if not manifest.is_file() or not (folder/"nanoserve.safetensors").is_file():
-            p.error(f"Missing V9 packed checkpoint: {folder}")
-        m=json.loads(manifest.read_text(encoding="utf-8"))
-        if m.get("mode")!=mode or m.get("format")!="nanoserve-packed-v1" or m.get("group_size")!=64:
+        folder=resolve_checkpoint_path(Path(a.checkpoint_root)/mode)
+        try:
+            m, _ = read_checkpoint_metadata(folder)
+        except (FileNotFoundError, ValueError) as exc:
+            p.error(str(exc))
+        if m.get("mode")!=mode or m.get("format")!="isocline-infer-packed-v1" or m.get("group_size")!=64:
             p.error(f"Incorrect checkpoint manifest: {folder}")
         checkpoints[mode]=m
     out=Path(a.output_dir).resolve()

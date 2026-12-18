@@ -1,4 +1,6 @@
-# NanoServe V2 M9 — full regression and release benchmark matrix
+# Isocline Infer V2 M9 — full regression and release benchmark matrix
+
+> Historical milestone notes. The current repository already includes these changes. Do not reapply the old patch-installation commands; original hash-bound installers are archived under `history/v2_pre_rebrand/patches/`.
 
 M8B: 32 tests passed, six of seven 1.5B native HTTP cases preserved exact
 token histories. The original concurrent long workload showed repeated
@@ -7,7 +9,7 @@ D128 remains experimental and disabled by default. No production source
 or default is modified by this additive validation patch.
 
 ## 1. Entire regression
-Run the whole tests directory with the prior NANOSERVE_* environment
+Run the whole tests directory with the prior ISOCLINE_INFER_* environment
 flags removed from the test subprocess only. The pytest console report,
 JUnit XML and summarized pass/fail/skip counts are saved. The benchmark
 refuses to begin without a passing regression summary. JUnit counts can
@@ -41,7 +43,7 @@ Profiles:
 - adaptive INT4 weights + native INT8 G32 KV
 - adaptive INT4 weights + native mixed K8G8/V4A16 KV
 - GPTQ-style packed INT4 + FP16 KV (included if locally exported V9
-  checkpoint at checkpoints/nanoserve_v9/gptq_block is present; omission
+  checkpoint at checkpoints/isocline_infer_v9/gptq_block is present; omission
   explicitly recorded otherwise)
 
 Actual token counts, streaming first-text TTFT, p50/p95 completion,

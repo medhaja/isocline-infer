@@ -2,8 +2,8 @@
 import pytest
 import torch
 
-from nanoserve.models import normalization
-from nanoserve.models.normalization import RMSNorm
+from isocline_infer.models import normalization
+from isocline_infer.models.normalization import RMSNorm
 
 
 @pytest.fixture(scope="module")

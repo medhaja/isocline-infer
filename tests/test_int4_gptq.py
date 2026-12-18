@@ -5,15 +5,15 @@ import pytest
 import torch
 from torch import nn
 
-from nanoserve.models.int4_calibration import collect_input_moments, quantize_calibrated_int4
-from nanoserve.models.int4_gptq import (
+from isocline_infer.models.int4_calibration import collect_input_moments, quantize_calibrated_int4
+from isocline_infer.models.int4_gptq import (
     collect_group_hessians, convert_gptq_model, group_gram, quantize_gptq_int4,
 )
-from nanoserve.models.int4_quantization import (
+from isocline_infer.models.int4_quantization import (
     Int4Linear, quantize_groupwise_int4, unpack_int4,
 )
-from nanoserve.models.int4_native_model import NativeInt4Linear, prepare_int4_backend
-from nanoserve.models.mixed_quantization import PROJECTIONS
+from isocline_infer.models.int4_native_model import NativeInt4Linear, prepare_int4_backend
+from isocline_infer.models.mixed_quantization import PROJECTIONS
 
 DEVICES = ["cpu", pytest.param("cuda", marks=pytest.mark.skipif(
     not torch.cuda.is_available(), reason="CUDA required"))]
@@ -155,7 +155,7 @@ def test_native_and_cuda_graph():
     p,s,_=quantize_gptq_int4(linear.weight,h/n,64)
     ref=Int4Linear(p,s,896,64,linear.bias)
     dispatch=prepare_int4_backend("cuda",torch.float16,64,backend="adaptive",
-              profile_path=os.environ.get("NANOSERVE_INT4_DISPATCH_PROFILE","int4_dispatch_sm86_g64.json"))
+              profile_path=os.environ.get("ISOCLINE_INFER_INT4_DISPATCH_PROFILE","int4_dispatch_sm86_g64.json"))
     native=NativeInt4Linear(ref,dispatch)
     assert p.data_ptr()==native.packed_weight.data_ptr()
     assert s.data_ptr()==native.scales.data_ptr()

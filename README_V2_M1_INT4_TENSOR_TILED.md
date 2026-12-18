@@ -1,6 +1,8 @@
-# NanoServe V2-M1: multi-fragment INT4 Tensor Core GEMM experiment
+# Isocline Infer V2-M1: multi-fragment INT4 Tensor Core GEMM experiment
 
-NanoServe V1 already uses WMMA Tensor Cores in its INT4 GEMM and Split-K
+> Historical milestone notes. The current repository already includes these changes. Do not reapply the old patch-installation commands; original hash-bound installers are archived under `history/v2_pre_rebrand/patches/`.
+
+Isocline Infer V1 already uses WMMA Tensor Cores in its INT4 GEMM and Split-K
 kernels. This milestone explores improved tile/fragment reuse and packed
 weight loads, not first-time Tensor Core support.
 
@@ -26,11 +28,11 @@ More register reuse can reduce CTA count/occupancy or increase register
 pressure; a larger tile is not necessarily faster, particularly at low M.
 Measured winners must be validated before model integration.
 
-## Build, tests, benchmark on your existing Windows/NanoServe environment
+## Build, tests, benchmark on your existing Windows/Isocline Infer environment
 
-From NanoServe root (existing MSVC/CUDA env initialized):
+From Isocline Infer root (existing MSVC/CUDA env initialized):
     python -m unittest discover -s tests -p test_int4_tensor_tile_layout.py -v
-    python -m nanoserve.kernels.int4_tensor_tiled
+    python -m isocline_infer.kernels.int4_tensor_tiled
     python -m pytest tests/test_int4_tensor_tiled.py -v
     python -u -m benchmarks.benchmark_int4_tensor_tiled
 

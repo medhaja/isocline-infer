@@ -14,19 +14,19 @@ def configure_environment():
     # Freeze known routes before imports of modules that cache env flags.
     # Isolate this benchmark process, not the caller's PowerShell.
     for _key in tuple(os.environ):
-        if _key.startswith("NANOSERVE_"):
+        if _key.startswith("ISOCLINE_INFER_"):
             del os.environ[_key]
-    os.environ.update(NANOSERVE_WEIGHT_QUANTIZATION="int4_stream",NANOSERVE_INT4_BACKEND="adaptive",
-                      NANOSERVE_INT4_GROUP_SIZE="64",NANOSERVE_INT4_LOAD_ROWS="512",
-                      NANOSERVE_KV_CACHE_DTYPE="fp16",NANOSERVE_ATTENTION_PRECISION="fp32",
-                      NANOSERVE_PREFILL_ATTENTION="reference",NANOSERVE_BATCHED_GRAPH="1",
-                      NANOSERVE_PADDED_GRAPH="1",NANOSERVE_REUSE_GRAPH_METADATA="1",
-                      NANOSERVE_GRAPH_GREEDY="1",NANOSERVE_MAX_DECODE_GRAPHS="8",
-                      NANOSERVE_GRAPH_MAX_CONTEXT="2048",NANOSERVE_LONG_GRAPH_MAX_BATCH="4",
-                      NANOSERVE_MAX_CONTEXT_PADDING_RATIO="2.0",NANOSERVE_VECTORIZED_DECODE="1",
-                      NANOSERVE_NATIVE_PAGED_ATTENTION="0",NANOSERVE_NATIVE_RMSNORM="0",
-                      NANOSERVE_FUSED_RESIDUAL_RMSNORM="0",NANOSERVE_FUSED_SWIGLU="0",
-                      NANOSERVE_NATIVE_PAGED_ATTENTION_D128="0")
+    os.environ.update(ISOCLINE_INFER_WEIGHT_QUANTIZATION="int4_stream",ISOCLINE_INFER_INT4_BACKEND="adaptive",
+                      ISOCLINE_INFER_INT4_GROUP_SIZE="64",ISOCLINE_INFER_INT4_LOAD_ROWS="512",
+                      ISOCLINE_INFER_KV_CACHE_DTYPE="fp16",ISOCLINE_INFER_ATTENTION_PRECISION="fp32",
+                      ISOCLINE_INFER_PREFILL_ATTENTION="reference",ISOCLINE_INFER_BATCHED_GRAPH="1",
+                      ISOCLINE_INFER_PADDED_GRAPH="1",ISOCLINE_INFER_REUSE_GRAPH_METADATA="1",
+                      ISOCLINE_INFER_GRAPH_GREEDY="1",ISOCLINE_INFER_MAX_DECODE_GRAPHS="8",
+                      ISOCLINE_INFER_GRAPH_MAX_CONTEXT="2048",ISOCLINE_INFER_LONG_GRAPH_MAX_BATCH="4",
+                      ISOCLINE_INFER_MAX_CONTEXT_PADDING_RATIO="2.0",ISOCLINE_INFER_VECTORIZED_DECODE="1",
+                      ISOCLINE_INFER_NATIVE_PAGED_ATTENTION="0",ISOCLINE_INFER_NATIVE_RMSNORM="0",
+                      ISOCLINE_INFER_FUSED_RESIDUAL_RMSNORM="0",ISOCLINE_INFER_FUSED_SWIGLU="0",
+                      ISOCLINE_INFER_NATIVE_PAGED_ATTENTION_D128="0")
 
 MiB=2**20
 
@@ -60,10 +60,10 @@ def event_us(fn,n):
 
 @torch.inference_mode()
 def microbench(n):
-    from nanoserve.config import ModelConfig
-    from nanoserve.memory.paged_cache import PagedKVCache
-    from nanoserve.models.paged_attention import vectorized_decode_attention
-    from nanoserve.kernels.native_paged_attention_d128 import load_extension
+    from isocline_infer.config import ModelConfig
+    from isocline_infer.memory.paged_cache import PagedKVCache
+    from isocline_infer.models.paged_attention import vectorized_decode_attention
+    from isocline_infer.kernels.native_paged_attention_d128 import load_extension
     ext=load_extension()
     rows=[]
     for heads,kv in ((12,2),(16,2)):
@@ -123,12 +123,12 @@ def logits_compare(reference,actual):
 @torch.inference_mode()
 def trace(ex,prompts,steps,forced=None):
     """Fixed batch and fixed steps (EOS is not an early-stop in this diagnostic)."""
-    from nanoserve.engine.batch import BatchItem
+    from isocline_infer.engine.batch import BatchItem
     states=[ex.create_request("m8a_"+str(i)) for i in range(len(prompts))]
     logits=[];history=[];prefill_s=decode_s=0.
     captures=ex.decode_graphs.captures if ex.decode_graphs else 0
     replays=ex.decode_graphs.replays if ex.decode_graphs else 0
-    from nanoserve.models.native_decode import d128_dispatch_calls
+    from isocline_infer.models.native_decode import d128_dispatch_calls
     dispatch0=d128_dispatch_calls()
     torch.cuda.reset_peak_memory_stats()
     try:
@@ -183,11 +183,11 @@ def model_cases(tokenizer):
 
 
 def run_model(path,a):
-    from nanoserve.models.weight_loader import load_model
-    from nanoserve.models.tokenizer import Tokenizer
-    from nanoserve.models.native_decode import initialize_native_paged_attention_d128
-    from nanoserve.models.int4_native_model import NativeInt4Linear
-    from nanoserve.engine.batch_executor import BatchedModelExecutor
+    from isocline_infer.models.weight_loader import load_model
+    from isocline_infer.models.tokenizer import Tokenizer
+    from isocline_infer.models.native_decode import initialize_native_paged_attention_d128
+    from isocline_infer.models.int4_native_model import NativeInt4Linear
+    from isocline_infer.engine.batch_executor import BatchedModelExecutor
     initialize_native_paged_attention_d128()
     model=load_model(path,weight_quantization="int4_stream")
     if model.config.head_dim!=128:raise RuntimeError("Expected head_dim=128")
@@ -198,8 +198,8 @@ def run_model(path,a):
     # Reference and native use exactly the same FP32 precision and graph width.
     # Separate registries prevent replaying captures from a different backend.
     for mode in ("reference_graph","native_graph","reference_eager"):
-        os.environ["NANOSERVE_NATIVE_PAGED_ATTENTION_D128"]="1" if mode=="native_graph" else "0"
-        os.environ["NANOSERVE_BATCHED_GRAPH"]="0" if mode=="reference_eager" else "1"
+        os.environ["ISOCLINE_INFER_NATIVE_PAGED_ATTENTION_D128"]="1" if mode=="native_graph" else "0"
+        os.environ["ISOCLINE_INFER_BATCHED_GRAPH"]="0" if mode=="reference_eager" else "1"
         ex=BatchedModelExecutor(model,num_blocks=384,block_size=16)
         run_cases=cases if mode!="reference_eager" else {"long_b4":cases["long_b4"]}
         for name,prompts in run_cases.items():
@@ -253,7 +253,7 @@ def main():
     if not torch.cuda.is_available():raise RuntimeError("CUDA required")
     if not 2<=a.steps<=32 or a.micro_iters<10:p.error("Invalid benchmark counts")
     if not a.micro_only and not Path(a.profile).is_file():p.error("Missing validated INT4 profile")
-    os.environ["NANOSERVE_INT4_DISPATCH_PROFILE"]=str(Path(a.profile).resolve())
+    os.environ["ISOCLINE_INFER_INT4_DISPATCH_PROFILE"]=str(Path(a.profile).resolve())
     torch.backends.cuda.matmul.allow_tf32=False
     torch.set_num_threads(1);torch.set_num_interop_threads(1)
     torch.manual_seed(128)

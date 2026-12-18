@@ -1,4 +1,6 @@
-# NanoServe V2-M5B — CUDA Graph speculative verification
+# Isocline Infer V2-M5B — CUDA Graph speculative verification
+
+> Historical milestone notes. The current repository already includes these changes. Do not reapply the old patch-installation commands; original hash-bound installers are archived under `history/v2_pre_rebrand/patches/`.
 
 Requires M5A and the validated M4 cache paths. This is an additive offline
 experiment: the normal engine, server scheduler and default behavior are
@@ -14,7 +16,7 @@ verification execution, rather than acceptance alone, is the bottleneck.
 Each speculative multi-token segment is expanded into causal query rows
 without modifying its input IDs, positions, write slots or allocation.
 For query j in a request with past length P, the row reads exactly
-P+j+1 physical slots. Existing NanoServe attention writes all new Q/K/V
+P+j+1 physical slots. Existing Isocline Infer attention writes all new Q/K/V
 projections for the layer before reading those per-row histories.
 Every row has one selected output. That makes the existing masked,
 bucketed single-token CUDA Graph path applicable to a packed verification

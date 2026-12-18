@@ -1,8 +1,8 @@
 
 import torch
 
-from nanoserve.config import ModelConfig
-from nanoserve.models.decoder import DecoderLayer
+from isocline_infer.config import ModelConfig
+from isocline_infer.models.decoder import DecoderLayer
 
 
 def test_decoder_shape():

@@ -2,8 +2,8 @@ import math
 from types import SimpleNamespace
 import pytest
 import torch
-from nanoserve.engine.batch import BatchSegment, PackedBatch
-from nanoserve.engine.batched_graph import (classify_graph, graph_key,
+from isocline_infer.engine.batch import BatchSegment, PackedBatch
+from isocline_infer.engine.batched_graph import (classify_graph, graph_key,
     parse_context_padding_ratio, BatchedDecodeGraphs)
 
 
@@ -42,15 +42,15 @@ def test_invalid_ratio(value):
 
 
 def test_config_and_counters(monkeypatch):
-    monkeypatch.setenv('NANOSERVE_PADDED_GRAPH','0')
-    monkeypatch.setenv('NANOSERVE_MAX_DECODE_GRAPHS','0')
-    monkeypatch.delenv('NANOSERVE_MAX_CONTEXT_PADDING_RATIO',raising=False)
+    monkeypatch.setenv('ISOCLINE_INFER_PADDED_GRAPH','0')
+    monkeypatch.setenv('ISOCLINE_INFER_MAX_DECODE_GRAPHS','0')
+    monkeypatch.delenv('ISOCLINE_INFER_MAX_CONTEXT_PADDING_RATIO',raising=False)
     cache=SimpleNamespace(graph_scratch_slots=0,bytes_per_token=1)
     g=BatchedDecodeGraphs(None,cache,'cpu')
     assert g.stats()['max_context_padding_ratio']==2.0
     assert g.try_forward(batch([2,129])) is None
     assert g.stats()['fallback_reasons']=={'context_padding_limit':1}
-    monkeypatch.setenv('NANOSERVE_MAX_CONTEXT_PADDING_RATIO','inf')
+    monkeypatch.setenv('ISOCLINE_INFER_MAX_CONTEXT_PADDING_RATIO','inf')
     g=BatchedDecodeGraphs(None,cache,'cpu')
     assert g.stats()['max_context_padding_ratio']=='inf'
     assert g.try_forward(batch([2,129])) is None

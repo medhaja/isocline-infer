@@ -4,8 +4,8 @@ from types import SimpleNamespace
 import pytest
 import torch
 
-from nanoserve.engine.batch import BatchSegment, PackedBatch
-from nanoserve.engine.batched_graph import (
+from isocline_infer.engine.batch import BatchSegment, PackedBatch
+from isocline_infer.engine.batched_graph import (
     BatchedDecodeGraphs, classify_graph, parse_context_buckets,
     parse_long_graph_batch,
 )
@@ -57,11 +57,11 @@ def test_legacy_and_batch_padding():
 
 
 def test_instance_policy(monkeypatch):
-    monkeypatch.setenv("NANOSERVE_PADDED_GRAPH","0")
-    monkeypatch.setenv("NANOSERVE_MAX_DECODE_GRAPHS","0")
-    monkeypatch.setenv("NANOSERVE_GRAPH_MAX_CONTEXT","2048")
+    monkeypatch.setenv("ISOCLINE_INFER_PADDED_GRAPH","0")
+    monkeypatch.setenv("ISOCLINE_INFER_MAX_DECODE_GRAPHS","0")
+    monkeypatch.setenv("ISOCLINE_INFER_GRAPH_MAX_CONTEXT","2048")
     g=BatchedDecodeGraphs(None,SimpleNamespace(graph_scratch_slots=0,bytes_per_token=1),"cpu")
-    monkeypatch.setenv("NANOSERVE_GRAPH_MAX_CONTEXT","512")
+    monkeypatch.setenv("ISOCLINE_INFER_GRAPH_MAX_CONTEXT","512")
     assert g.try_forward(batch([1100])) is None
     assert g.stats()["registry_misses_by_key"]=={"1x2048":1}
     assert g.stats()["context_buckets"][-1]==2048
@@ -73,18 +73,18 @@ def test_instance_policy(monkeypatch):
 @pytest.mark.parametrize("precision",["legacy","fp32"])
 @torch.inference_mode()
 def test_long_graph_replay(monkeypatch,precision):
-    from nanoserve.config import ModelConfig
-    from nanoserve.models.qwen import QwenForCausalLM
-    from nanoserve.engine.batch_executor import BatchedModelExecutor
-    from nanoserve.engine.batch import BatchItem
-    for k,v in dict(NANOSERVE_ATTENTION_PRECISION=precision,NANOSERVE_KV_CACHE_DTYPE="fp16",
-                    NANOSERVE_BATCHED_GRAPH="1",NANOSERVE_PADDED_GRAPH="1",
-                    NANOSERVE_GRAPH_GREEDY="1",NANOSERVE_REUSE_GRAPH_METADATA="1",
-                    NANOSERVE_VECTORIZED_DECODE="1",NANOSERVE_MAX_DECODE_GRAPHS="4",
-                    NANOSERVE_GRAPH_MAX_CONTEXT="2048",NANOSERVE_LONG_GRAPH_MAX_BATCH="4",
-                    NANOSERVE_MAX_CONTEXT_PADDING_RATIO="2",NANOSERVE_PREFILL_ATTENTION="reference",
-                    NANOSERVE_NATIVE_PAGED_ATTENTION="0",NANOSERVE_NATIVE_RMSNORM="0",
-                    NANOSERVE_FUSED_RESIDUAL_RMSNORM="0",NANOSERVE_FUSED_SWIGLU="0").items():
+    from isocline_infer.config import ModelConfig
+    from isocline_infer.models.qwen import QwenForCausalLM
+    from isocline_infer.engine.batch_executor import BatchedModelExecutor
+    from isocline_infer.engine.batch import BatchItem
+    for k,v in dict(ISOCLINE_INFER_ATTENTION_PRECISION=precision,ISOCLINE_INFER_KV_CACHE_DTYPE="fp16",
+                    ISOCLINE_INFER_BATCHED_GRAPH="1",ISOCLINE_INFER_PADDED_GRAPH="1",
+                    ISOCLINE_INFER_GRAPH_GREEDY="1",ISOCLINE_INFER_REUSE_GRAPH_METADATA="1",
+                    ISOCLINE_INFER_VECTORIZED_DECODE="1",ISOCLINE_INFER_MAX_DECODE_GRAPHS="4",
+                    ISOCLINE_INFER_GRAPH_MAX_CONTEXT="2048",ISOCLINE_INFER_LONG_GRAPH_MAX_BATCH="4",
+                    ISOCLINE_INFER_MAX_CONTEXT_PADDING_RATIO="2",ISOCLINE_INFER_PREFILL_ATTENTION="reference",
+                    ISOCLINE_INFER_NATIVE_PAGED_ATTENTION="0",ISOCLINE_INFER_NATIVE_RMSNORM="0",
+                    ISOCLINE_INFER_FUSED_RESIDUAL_RMSNORM="0",ISOCLINE_INFER_FUSED_SWIGLU="0").items():
         monkeypatch.setenv(k,v)
     torch.manual_seed(74)
     cfg=ModelConfig(vocab_size=128,hidden_size=256,intermediate_size=384,
@@ -110,11 +110,11 @@ def test_long_graph_replay(monkeypatch,precision):
             ex.clear_prefix_cache()
             ex.cache.allocator.check_invariants()
             assert ex.cache.allocator.num_free==ex.cache.num_blocks
-    monkeypatch.setenv("NANOSERVE_BATCHED_GRAPH","0")
+    monkeypatch.setenv("ISOCLINE_INFER_BATCHED_GRAPH","0")
     eager=BatchedModelExecutor(model,num_blocks=224,block_size=16)
     ref=run(eager)
     del eager
-    monkeypatch.setenv("NANOSERVE_BATCHED_GRAPH","1")
+    monkeypatch.setenv("ISOCLINE_INFER_BATCHED_GRAPH","1")
     ex=BatchedModelExecutor(model,num_blocks=224,block_size=16)
     first=run(ex);capture=ex.decode_graphs.captures
     assert capture>0

@@ -1,4 +1,6 @@
-# NanoServe V2 M8B — D128 audited HTTP serving
+# Isocline Infer V2 M8B — D128 audited HTTP serving
+
+> Historical milestone notes. The current repository already includes these changes. Do not reapply the old patch-installation commands; original hash-bound installers are archived under `history/v2_pre_rebrand/patches/`.
 
 M8A built successfully; 53 tests passed. All 16 microbench geometries passed
 and 1.5B passed all four real-model fixed-history comparisons. 3B failed
@@ -9,11 +11,11 @@ this promotion trial. No production file/default is changed by this patch.
 Qwen2.5-1.5B-Instruct with native streaming W4A16 G64 weights, FP16 KV,
 FP32 attention, reference prefill, 384 blocks, four maximum running
 requests, prefix cache disabled, 2048 graph limit. The only precision/kernel
-difference is NANOSERVE_NATIVE_PAGED_ATTENTION_D128=0 vs 1. The benchmark
+difference is ISOCLINE_INFER_NATIVE_PAGED_ATTENTION_D128=0 vs 1. The benchmark
 uses a bounded 16-entry graph registry to fit the varied graph shapes;
 this is not a production default. Each arm runs in a fresh localhost-only
 child server; parent refuses to use an occupied port and stops only the
-child it starts. All user NANOSERVE_* variables are removed from the child
+child it starts. All user ISOCLINE_INFER_* variables are removed from the child
 environment before applying the controlled settings.
 
 ## Workloads and quality
@@ -54,7 +56,7 @@ A single run with two waves per case is not proof of universal parity.
 ## Run
 Additive patch; no apply script or additional CUDA compilation required.
 Requires existing M7B and M8A installed and the native D128 extension
-already built. Run from repository root with nanoserve environment.
+already built. Run from repository root with isocline_infer environment.
 
     python -m pytest tests/test_d128_serving_m8b.py tests/test_native_d128_m8a.py -v
     python -u -m benchmarks.benchmark_native_d128_serving_m8b

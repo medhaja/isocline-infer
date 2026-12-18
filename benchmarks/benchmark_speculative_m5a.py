@@ -46,22 +46,22 @@ def main():
         p.error("Invalid benchmark settings")
     if len(set(a.kv))!=len(a.kv) or len(set(a.batch_sizes))!=len(a.batch_sizes):
         p.error("Duplicate settings")
-    os.environ.update(NANOSERVE_BATCHED_GRAPH="1",NANOSERVE_PADDED_GRAPH="1",
-                      NANOSERVE_REUSE_GRAPH_METADATA="1",NANOSERVE_MAX_DECODE_GRAPHS="12",
-                      NANOSERVE_MAX_CONTEXT_PADDING_RATIO="3",NANOSERVE_GRAPH_GREEDY="1",
-                      NANOSERVE_VECTORIZED_DECODE="1",NANOSERVE_NATIVE_PAGED_ATTENTION="0",
-                      NANOSERVE_INT8_KV_DECODE="native",NANOSERVE_MIXED_KV_DECODE="native")
-    from nanoserve.server.config import ServerConfig
-    from nanoserve.models.weight_loader import load_model
-    from nanoserve.models.tokenizer import Tokenizer
-    from nanoserve.engine.speculative_executor import SpeculativeExecutor
-    from nanoserve.engine.speculative import GreedyRequest,SpeculativeGenerator
+    os.environ.update(ISOCLINE_INFER_BATCHED_GRAPH="1",ISOCLINE_INFER_PADDED_GRAPH="1",
+                      ISOCLINE_INFER_REUSE_GRAPH_METADATA="1",ISOCLINE_INFER_MAX_DECODE_GRAPHS="12",
+                      ISOCLINE_INFER_MAX_CONTEXT_PADDING_RATIO="3",ISOCLINE_INFER_GRAPH_GREEDY="1",
+                      ISOCLINE_INFER_VECTORIZED_DECODE="1",ISOCLINE_INFER_NATIVE_PAGED_ATTENTION="0",
+                      ISOCLINE_INFER_INT8_KV_DECODE="native",ISOCLINE_INFER_MIXED_KV_DECODE="native")
+    from isocline_infer.server.config import ServerConfig
+    from isocline_infer.models.weight_loader import load_model
+    from isocline_infer.models.tokenizer import Tokenizer
+    from isocline_infer.engine.speculative_executor import SpeculativeExecutor
+    from isocline_infer.engine.speculative import GreedyRequest,SpeculativeGenerator
     cfg=ServerConfig()
     model=load_model(cfg.model_path,weight_quantization="fp16").eval()
     tok=Tokenizer(cfg.model_path)
     results=[];summaries=[]
     for mode in a.kv:
-        os.environ["NANOSERVE_KV_CACHE_DTYPE"]=mode
+        os.environ["ISOCLINE_INFER_KV_CACHE_DTYPE"]=mode
         ex=SpeculativeExecutor(model,num_blocks=128,block_size=16)
         emit(stage="cache",mode=mode,pool_mib=ex.cache.memory_mib,
              gpu=torch.cuda.get_device_name(),torch=str(torch.__version__))

@@ -4,7 +4,7 @@ import statistics
 import torch
 import torch.nn.functional as F
 
-from nanoserve.kernels.rmsnorm import load_extension
+from isocline_infer.kernels.rmsnorm import load_extension
 
 
 WARMUP = 100
@@ -128,7 +128,7 @@ def main():
     kernel = load_extension()
 
     print("=" * 120)
-    print("NanoServe Native CUDA RMSNorm Benchmark")
+    print("Isocline Infer Native CUDA RMSNorm Benchmark")
     print("=" * 120)
 
     print("GPU:", torch.cuda.get_device_name(0))

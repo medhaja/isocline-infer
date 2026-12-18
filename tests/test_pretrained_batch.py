@@ -1,13 +1,13 @@
 import torch
 import torch.nn.functional as F
 
-from nanoserve.models.weight_loader import load_model
+from isocline_infer.models.weight_loader import load_model
 
-from nanoserve.models.tokenizer import Tokenizer
+from isocline_infer.models.tokenizer import Tokenizer
 
-from nanoserve.engine.batch import BatchItem
+from isocline_infer.engine.batch import BatchItem
 
-from nanoserve.engine.batch_executor import (
+from isocline_infer.engine.batch_executor import (
     BatchedModelExecutor
 )
 

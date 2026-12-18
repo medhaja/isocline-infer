@@ -3,10 +3,10 @@ import argparse
 import torch
 import torch.nn.functional as F
 from benchmarks.benchmark_int4_gemm_splitk import measure
-from nanoserve.kernels import int4_gemv, int4_gemm, int4_gemm_splitk
-from nanoserve.kernels.int4_adaptive import Int4Adaptive
-from nanoserve.kernels.int4_dispatch_profile import DispatchProfile, SHAPES, ROWS
-from nanoserve.models.int4_quantization import Int4Linear, quantize_groupwise_int4
+from isocline_infer.kernels import int4_gemv, int4_gemm, int4_gemm_splitk
+from isocline_infer.kernels.int4_adaptive import Int4Adaptive
+from isocline_infer.kernels.int4_dispatch_profile import DispatchProfile, SHAPES, ROWS
+from isocline_infer.models.int4_quantization import Int4Linear, quantize_groupwise_int4
 
 @torch.no_grad()
 def main():

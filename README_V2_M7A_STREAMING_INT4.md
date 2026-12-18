@@ -1,4 +1,6 @@
-# NanoServe V2-M7A: streaming INT4 large-model loading
+# Isocline Infer V2-M7A: streaming INT4 large-model loading
+
+> Historical milestone notes. The current repository already includes these changes. Do not reapply the old patch-installation commands; original hash-bound installers are archived under `history/v2_pre_rebrand/patches/`.
 
 ## Scope
 The legacy INT4 loader uploads the full FP16 checkpoint before quantizing.
@@ -14,14 +16,14 @@ The new loader can be used as:
 ```python
 model=load_model("models/qwen-3b",weight_quantization="int4_stream")
 ```
-Or opt in through NANOSERVE_WEIGHT_QUANTIZATION=int4_stream.
-Set NANOSERVE_INT4_BACKEND=adaptive, NANOSERVE_INT4_GROUP_SIZE=64
+Or opt in through ISOCLINE_INFER_WEIGHT_QUANTIZATION=int4_stream.
+Set ISOCLINE_INFER_INT4_BACKEND=adaptive, ISOCLINE_INFER_INT4_GROUP_SIZE=64
 and a validated G64 dispatch profile. Reference is still possible.
-NANOSERVE_INT4_LOAD_ROWS controls floating projection rows per chunk (512
+ISOCLINE_INFER_INT4_LOAD_ROWS controls floating projection rows per chunk (512
 default). Installation does not require a native extension rebuild.
 
 ## Why FP16 KV for this stage
-Qwen2.5 1.5B/3B use head dimension 128. NanoServe's native compressed KV
+Qwen2.5 1.5B/3B use head dimension 128. Isocline Infer's native compressed KV
 implementations were validated for dimension 64, so this stage deliberately
 does not enable them. Native paged attention and fused activation/norm
 extensions are also disabled for the larger benchmark to isolate geometry.

@@ -3,8 +3,8 @@ import time
 
 import torch
 
-from nanoserve.models.weight_loader import load_model
-from nanoserve.engine.prefix_executor import PrefixModelExecutor
+from isocline_infer.models.weight_loader import load_model
+from isocline_infer.engine.prefix_executor import PrefixModelExecutor
 
 
 PATH = "models/qwen-0.5b"

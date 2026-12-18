@@ -2,8 +2,8 @@ import pytest
 import torch
 import torch.nn.functional as F
 
-from nanoserve.kernels.int4_gemm_splitk import forward, load_extension
-from nanoserve.models.int4_quantization import Int4Linear, quantize_groupwise_int4
+from isocline_infer.kernels.int4_gemm_splitk import forward, load_extension
+from isocline_infer.models.int4_quantization import Int4Linear, quantize_groupwise_int4
 
 pytestmark = pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA required")
 
@@ -123,7 +123,7 @@ def test_inference_only():
 
 @torch.no_grad()
 def test_calibrated_format():
-    from nanoserve.models.int4_calibration import quantize_calibrated_int4
+    from isocline_infer.models.int4_calibration import quantize_calibrated_int4
     w = (torch.randn(17,129,device="cuda") / 129**.5).half()
     imp = torch.rand(129,device="cuda")
     p,s = quantize_calibrated_int4(w,imp,64)

@@ -3,8 +3,8 @@ import statistics
 
 import torch
 
-from nanoserve.kernels.rmsnorm import load_extension as load_rmsnorm
-from nanoserve.kernels.fused_residual_rmsnorm import load_extension as load_fused
+from isocline_infer.kernels.rmsnorm import load_extension as load_rmsnorm
+from isocline_infer.kernels.fused_residual_rmsnorm import load_extension as load_fused
 
 EPS = 1e-6
 WARMUP = 30

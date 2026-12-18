@@ -1,12 +1,12 @@
 import time
 import torch
 
-from nanoserve.models.weight_loader import load_model
-from nanoserve.models.tokenizer import Tokenizer
+from isocline_infer.models.weight_loader import load_model
+from isocline_infer.models.tokenizer import Tokenizer
 
-from nanoserve.engine.prefix_executor import PrefixModelExecutor
+from isocline_infer.engine.prefix_executor import PrefixModelExecutor
 
-from nanoserve.engine.graph_sampler import (
+from isocline_infer.engine.graph_sampler import (
     SamplingConfig,
     graph_sample
 )
@@ -46,7 +46,7 @@ def main():
 
     request_number = 0
 
-    print("NanoServe Prefix Cache Runtime")
+    print("Isocline Infer Prefix Cache Runtime")
     print("Commands: /stats, /flush, /exit")
 
     while True:
@@ -155,7 +155,7 @@ def main():
             elapsed = time.perf_counter() - start
 
             print(
-                "\nNanoServe:",
+                "\nIsocline Infer:",
                 tokenizer.decode(generated)
             )
 

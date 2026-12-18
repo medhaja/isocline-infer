@@ -1,9 +1,9 @@
 
 import torch
 
-from nanoserve.config import ModelConfig
+from isocline_infer.config import ModelConfig
 
-from nanoserve.models.qwen import QwenForCausalLM
+from isocline_infer.models.qwen import QwenForCausalLM
 
 
 def main():
@@ -14,7 +14,7 @@ def main():
         "models/qwen-0.5b"
     )
 
-    print("Creating NanoServe model...")
+    print("Creating Isocline Infer model...")
 
     # Construct directly in FP16 on GPU.
     # Avoid unnecessary FP32 copies.

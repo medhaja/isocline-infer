@@ -3,7 +3,7 @@ import copy
 from pathlib import Path
 import unittest
 
-from nanoserve.kernels.int4_tiled_profile import read_json,validate_overlay,KEYS
+from isocline_infer.kernels.int4_tiled_profile import read_json,validate_overlay,KEYS
 from apply_int4_tiled_m2 import transform,OLD,NEW
 
 ROOT=Path(__file__).resolve().parents[1]

@@ -4,9 +4,9 @@ import json
 import math
 import torch
 from benchmarks.benchmark_int4_gemm_splitk import measure
-from nanoserve.kernels import int8_kv_native as native
-from nanoserve.memory.int8_kv_layout import Int8KVLayout
-from nanoserve.memory.int8_kv_reference import Int8PagedKVStorage,reference_gqa_decode
+from isocline_infer.kernels import int8_kv_native as native
+from isocline_infer.memory.int8_kv_layout import Int8KVLayout
+from isocline_infer.memory.int8_kv_reference import Int8PagedKVStorage,reference_gqa_decode
 
 def emit(**r):print(json.dumps(r,allow_nan=False),flush=True)
 
@@ -26,7 +26,7 @@ def main():
     if min(a.ops,a.replays,a.repeats)<1:p.error("Positive timing settings required")
     native.load_extension()
     if a.fp16_native:
-        from nanoserve.kernels import native_paged_attention,native_paged_attention_v2
+        from isocline_infer.kernels import native_paged_attention,native_paged_attention_v2
         f1=native_paged_attention.load_extension();f2=native_paged_attention_v2.load_extension()
     torch.manual_seed(812)
     props=torch.cuda.get_device_properties(0)

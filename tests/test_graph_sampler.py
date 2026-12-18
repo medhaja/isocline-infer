@@ -1,7 +1,7 @@
 
 import torch
 
-from nanoserve.engine.graph_sampler import (
+from isocline_infer.engine.graph_sampler import (
     SamplingConfig,
     graph_sample
 )

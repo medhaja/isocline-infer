@@ -1,16 +1,18 @@
-# NanoServe — mixed INT4/INT8 reference sensitivity experiment
+# Isocline Infer — mixed INT4/INT8 reference sensitivity experiment
+
+> Historical milestone notes. The current repository already includes these changes. Do not reapply the old patch-installation commands; original hash-bound installers are archived under `history/v2_pre_rebrand/patches/`.
 
 Requires the installed INT4 reference patch and its benchmarks/check_int4_model.py.
-Extract from your NanoServe repo root. This additive patch creates three new Python
+Extract from your Isocline Infer repo root. This additive patch creates three new Python
 files and this README. No existing source is replaced; server and full-test defaults
 are unchanged. The conversion is explicit, not yet wired into weight_loader or server.
 
-PowerShell from NanoServe root:
+PowerShell from Isocline Infer root:
 ```powershell
-conda activate nanoserve
+# Activate your existing Python/CUDA development environment first.
 .\setup_cuda_env.ps1
-$env:NANOSERVE_WEIGHT_QUANTIZATION = "fp16"
-$env:NANOSERVE_INT8_BACKEND = "reference"
+$env:ISOCLINE_INFER_WEIGHT_QUANTIZATION = "fp16"
+$env:ISOCLINE_INFER_INT8_BACKEND = "reference"
 python -m pytest tests/test_mixed_quantization.py -v
 cmd.exe /d /c "python -u -m benchmarks.check_mixed_precision --group-size 64 --budget-mib 550 2>&1" | Tee-Object -FilePath mixed_precision_sensitivity.log
 ```

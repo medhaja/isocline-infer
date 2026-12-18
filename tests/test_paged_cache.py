@@ -2,13 +2,13 @@
 import pytest
 import torch
 
-from nanoserve.config import ModelConfig
+from isocline_infer.config import ModelConfig
 
-from nanoserve.memory.paged_cache import (
+from isocline_infer.memory.paged_cache import (
     PagedKVCache
 )
 
-from nanoserve.memory.block_allocator import (
+from isocline_infer.memory.block_allocator import (
     OutOfBlocksError
 )
 

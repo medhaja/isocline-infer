@@ -3,14 +3,14 @@ import time
 
 import pytest
 
-from nanoserve.server.config import ServerConfig
+from isocline_infer.server.config import ServerConfig
 
-from nanoserve.server.protocol import (
+from isocline_infer.server.protocol import (
     RequestHandle,
     InferenceError
 )
 
-from nanoserve.server.worker import InferenceWorker
+from isocline_infer.server.worker import InferenceWorker
 
 
 @pytest.fixture(scope="module")

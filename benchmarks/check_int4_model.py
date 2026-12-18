@@ -21,12 +21,12 @@ PROMPTS=[
 
 @torch.inference_mode()
 def run(path, mode, ids, group=None):
-    from nanoserve.models.weight_loader import load_model
-    from nanoserve.models.quantization import Int8Linear
-    from nanoserve.models.int4_quantization import Int4Linear
-    os.environ["NANOSERVE_INT8_BACKEND"]="reference"
+    from isocline_infer.models.weight_loader import load_model
+    from isocline_infer.models.quantization import Int8Linear
+    from isocline_infer.models.int4_quantization import Int4Linear
+    os.environ["ISOCLINE_INFER_INT8_BACKEND"]="reference"
     if group is not None:
-        os.environ["NANOSERVE_INT4_GROUP_SIZE"]=str(group)
+        os.environ["ISOCLINE_INFER_INT4_GROUP_SIZE"]=str(group)
     gc.collect()
     torch.cuda.empty_cache()
     torch.cuda.synchronize()
@@ -93,13 +93,13 @@ def main():
     if not torch.cuda.is_available():
         raise RuntimeError("CUDA required")
     if a.model_path is None:
-        from nanoserve.server.config import ServerConfig
+        from isocline_infer.server.config import ServerConfig
         a.model_path=ServerConfig().model_path
     # Isolate weight format: use ordinary model forward and no unrelated JITs.
-    for flag in ("NANOSERVE_NATIVE_RMSNORM","NANOSERVE_FUSED_RESIDUAL_RMSNORM",
-                 "NANOSERVE_FUSED_SWIGLU","NANOSERVE_NATIVE_PAGED_ATTENTION"):
+    for flag in ("ISOCLINE_INFER_NATIVE_RMSNORM","ISOCLINE_INFER_FUSED_RESIDUAL_RMSNORM",
+                 "ISOCLINE_INFER_FUSED_SWIGLU","ISOCLINE_INFER_NATIVE_PAGED_ATTENTION"):
         os.environ[flag]="0"
-    from nanoserve.models.tokenizer import Tokenizer
+    from isocline_infer.models.tokenizer import Tokenizer
     tokenizer=Tokenizer(a.model_path)
     ids=[list(tokenizer.encode(prompt)) for prompt in PROMPTS]
     assert all(ids)

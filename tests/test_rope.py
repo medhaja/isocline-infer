@@ -1,7 +1,7 @@
 
 import torch
 
-from nanoserve.models.rope import (
+from isocline_infer.models.rope import (
     RotaryEmbedding,
     apply_rotary_embedding
 )

@@ -6,10 +6,10 @@ import json
 import statistics
 import torch
 import torch.nn.functional as F
-from nanoserve.kernels.int4_gemv import forward as v1, load_extension as load_v1
-from nanoserve.kernels.int4_gemm import forward as v2, load_extension as load_v2
-from nanoserve.kernels.int4_gemm_splitk import forward as v3, load_extension as load_v3
-from nanoserve.models.int4_quantization import Int4Linear, quantize_groupwise_int4
+from isocline_infer.kernels.int4_gemv import forward as v1, load_extension as load_v1
+from isocline_infer.kernels.int4_gemm import forward as v2, load_extension as load_v2
+from isocline_infer.kernels.int4_gemm_splitk import forward as v3, load_extension as load_v3
+from isocline_infer.models.int4_quantization import Int4Linear, quantize_groupwise_int4
 
 
 def measure(fn, ops, replays, repeats):

@@ -1,4 +1,6 @@
-# NanoServe V2-M4B — quality recovery for K8/V4 KV
+# Isocline Infer V2-M4B — quality recovery for K8/V4 KV
+
+> Historical milestone notes. The current repository already includes these changes. Do not reapply the old patch-installation commands; original hash-bound installers are archived under `history/v2_pre_rebrand/patches/`.
 
 Requires the applied M4A patch. M4A correctness passed (59 tests), but none of
 the compressed candidates passed the Qwen smoke quality gate. K8/V4 G16 was

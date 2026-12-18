@@ -7,10 +7,10 @@ import torch
 import torch.nn.functional as F
 
 from benchmarks.benchmark_int4_gemm_splitk import measure
-from nanoserve.kernels import int4_gemv,int4_gemm,int4_gemm_splitk,int4_tensor_tiled
-from nanoserve.kernels.int4_dispatch_profile import SHAPES
-from nanoserve.models.int4_native_model import prepare_int4_backend
-from nanoserve.models.int4_quantization import Int4Linear,quantize_groupwise_int4
+from isocline_infer.kernels import int4_gemv,int4_gemm,int4_gemm_splitk,int4_tensor_tiled
+from isocline_infer.kernels.int4_dispatch_profile import SHAPES
+from isocline_infer.models.int4_native_model import prepare_int4_backend
+from isocline_infer.models.int4_quantization import Int4Linear,quantize_groupwise_int4
 
 
 def emit(**record):

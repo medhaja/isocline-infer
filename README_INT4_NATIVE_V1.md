@@ -1,4 +1,6 @@
-# NanoServe native INT4 GEMV V1
+# Isocline Infer native INT4 GEMV V1
+
+> Historical milestone notes. The current repository already includes these changes. Do not reapply the old patch-installation commands; original hash-bound installers are archived under `history/v2_pre_rebrand/patches/`.
 
 Standalone experimental W4A16, no model/server routing changes.
 Requires prior INT4 reference, calibration reference, and INT8 GEMV V1
@@ -12,13 +14,13 @@ slower than FP16/cuBLAS. No inference throughput or model quality claim.
 
 Windows PowerShell (stop inference server first):
 ```powershell
-conda activate nanoserve
+# Activate your existing Python/CUDA development environment first.
 .\setup_cuda_env.ps1
 $env:TORCH_CUDA_ARCH_LIST = "8.6"
 $env:MAX_JOBS = "2"
-$env:NANOSERVE_WEIGHT_QUANTIZATION = "fp16"
-$env:NANOSERVE_INT8_BACKEND = "reference"
-python -m nanoserve.kernels.int4_gemv
+$env:ISOCLINE_INFER_WEIGHT_QUANTIZATION = "fp16"
+$env:ISOCLINE_INFER_INT8_BACKEND = "reference"
+python -m isocline_infer.kernels.int4_gemv
 cmd.exe /d /c "python -m pytest tests/test_int4_gemv.py -v 2>&1" | Tee-Object -FilePath int4_native_v1_tests.log
 cmd.exe /d /c "python -u -m benchmarks.benchmark_int4_gemv 2>&1" | Tee-Object -FilePath int4_native_v1_benchmark.log
 ```

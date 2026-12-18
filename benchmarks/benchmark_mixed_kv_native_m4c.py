@@ -2,13 +2,13 @@
 import argparse,json,math
 import torch
 from benchmarks.benchmark_int4_gemm_splitk import measure
-from nanoserve.config import ModelConfig
-from nanoserve.memory.paged_cache import PagedKVCache
-from nanoserve.memory.int8_group_paged_cache import GroupInt8PagedKVCache
-from nanoserve.memory.mixed_kv_native_cache import NativeMixedKVCache,MODE
-from nanoserve.memory.mixed_kv_reference import MixedKVReferenceCache
-from nanoserve.memory.int8_kv_reference import reference_gqa_decode
-from nanoserve.models.paged_attention import vectorized_decode_attention
+from isocline_infer.config import ModelConfig
+from isocline_infer.memory.paged_cache import PagedKVCache
+from isocline_infer.memory.int8_group_paged_cache import GroupInt8PagedKVCache
+from isocline_infer.memory.mixed_kv_native_cache import NativeMixedKVCache,MODE
+from isocline_infer.memory.mixed_kv_reference import MixedKVReferenceCache
+from isocline_infer.memory.int8_kv_reference import reference_gqa_decode
+from isocline_infer.models.paged_attention import vectorized_decode_attention
 
 def emit(**r):print(json.dumps(r,allow_nan=False),flush=True)
 def error(a,b):

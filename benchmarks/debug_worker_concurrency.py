@@ -1,9 +1,9 @@
 import time
 import uuid
 
-from nanoserve.server.config import ServerConfig
-from nanoserve.server.worker import InferenceWorker
-from nanoserve.server.protocol import RequestHandle
+from isocline_infer.server.config import ServerConfig
+from isocline_infer.server.worker import InferenceWorker
+from isocline_infer.server.protocol import RequestHandle
 
 
 def main():

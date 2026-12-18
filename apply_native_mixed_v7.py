@@ -6,17 +6,17 @@ from pathlib import Path
 import shutil
 import tempfile
 
-TARGET=Path("nanoserve/models/weight_loader.py")
-MARKER="# NANOSERVE_MIXED_NATIVE_V7"
+TARGET=Path("isocline_infer/models/weight_loader.py")
+MARKER="# ISOCLINE_INFER_MIXED_NATIVE_V7"
 EDITS=[
     ('if weight_quantization not in ("fp16", "int8", "int4"):',
      'if weight_quantization not in ("fp16", "int8", "int4", "mixed"):'),
     ('"expected fp16, int8 or int4"','"expected fp16, int8, int4 or mixed"'),
     ('    model_path = Path(model_path)\n',
-     '''    # NANOSERVE_MIXED_NATIVE_V7
+     '''    # ISOCLINE_INFER_MIXED_NATIVE_V7
     mixed_plan = None
     if weight_quantization == "mixed":
-        from nanoserve.models.native_mixed_quantization import prepare_native_mixed
+        from isocline_infer.models.native_mixed_quantization import prepare_native_mixed
 
         mixed_plan = prepare_native_mixed(device, dtype)
 
@@ -24,7 +24,7 @@ EDITS=[
 '''),
     ('    return model\n',
      '''    if mixed_plan is not None:
-        from nanoserve.models.native_mixed_quantization import quantize_native_mixed_model
+        from isocline_infer.models.native_mixed_quantization import quantize_native_mixed_model
 
         quantize_native_mixed_model(model, mixed_plan)
 
@@ -38,7 +38,7 @@ def transform(source):
         if all(new in source for _,new in EDITS):
             return source
         raise RuntimeError("V7 marker found with differing source; no changes made")
-    if "# NANOSERVE_INT4_NATIVE_V5" not in source:
+    if "# ISOCLINE_INFER_INT4_NATIVE_V5" not in source:
         raise RuntimeError("V5 native INT4 loader required")
     for old,new in EDITS:
         if source.count(old)!=1:

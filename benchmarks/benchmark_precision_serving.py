@@ -15,21 +15,21 @@ import urllib.request
 
 MODES = ("fp16","int8","int4")
 COMMON = {
-    "NANOSERVE_BATCHED_GRAPH":"1",
-    "NANOSERVE_PADDED_GRAPH":"1",
-    "NANOSERVE_GRAPH_GREEDY":"1",
-    "NANOSERVE_REUSE_GRAPH_METADATA":"1",
-    "NANOSERVE_MAX_CONTEXT_PADDING_RATIO":"3",
-    "NANOSERVE_MAX_DECODE_GRAPHS":"12",
-    "NANOSERVE_GRAPH_PROFILE":"0",
-    "NANOSERVE_PROFILE":"0",
-    "NANOSERVE_DEBUG":"0",
-    "NANOSERVE_VECTORIZED_DECODE":"1",
-    "NANOSERVE_NATIVE_RMSNORM":"1",
-    "NANOSERVE_FUSED_RESIDUAL_RMSNORM":"1",
-    "NANOSERVE_FUSED_SWIGLU":"1",
-    "NANOSERVE_NATIVE_PAGED_ATTENTION":"0",
-    "NANOSERVE_INT4_GROUP_SIZE":"64",
+    "ISOCLINE_INFER_BATCHED_GRAPH":"1",
+    "ISOCLINE_INFER_PADDED_GRAPH":"1",
+    "ISOCLINE_INFER_GRAPH_GREEDY":"1",
+    "ISOCLINE_INFER_REUSE_GRAPH_METADATA":"1",
+    "ISOCLINE_INFER_MAX_CONTEXT_PADDING_RATIO":"3",
+    "ISOCLINE_INFER_MAX_DECODE_GRAPHS":"12",
+    "ISOCLINE_INFER_GRAPH_PROFILE":"0",
+    "ISOCLINE_INFER_PROFILE":"0",
+    "ISOCLINE_INFER_DEBUG":"0",
+    "ISOCLINE_INFER_VECTORIZED_DECODE":"1",
+    "ISOCLINE_INFER_NATIVE_RMSNORM":"1",
+    "ISOCLINE_INFER_FUSED_RESIDUAL_RMSNORM":"1",
+    "ISOCLINE_INFER_FUSED_SWIGLU":"1",
+    "ISOCLINE_INFER_NATIVE_PAGED_ATTENTION":"0",
+    "ISOCLINE_INFER_INT4_GROUP_SIZE":"64",
     "PYTHONUTF8":"1",
     "PYTHONIOENCODING":"utf-8",
 }
@@ -41,10 +41,10 @@ def mode_env(base, mode, profile):
     if mode not in MODES: raise ValueError("Unknown precision mode")
     env=dict(base)
     env.update(COMMON)
-    env.update(NANOSERVE_WEIGHT_QUANTIZATION=mode,
-               NANOSERVE_INT8_BACKEND="adaptive" if mode=="int8" else "reference",
-               NANOSERVE_INT4_BACKEND="adaptive" if mode=="int4" else "reference",
-               NANOSERVE_INT4_DISPATCH_PROFILE=str(profile))
+    env.update(ISOCLINE_INFER_WEIGHT_QUANTIZATION=mode,
+               ISOCLINE_INFER_INT8_BACKEND="adaptive" if mode=="int8" else "reference",
+               ISOCLINE_INFER_INT4_BACKEND="adaptive" if mode=="int4" else "reference",
+               ISOCLINE_INFER_INT4_DISPATCH_PROFILE=str(profile))
     env.pop("CUDA_LAUNCH_BLOCKING",None)
     return env
 
@@ -177,8 +177,8 @@ def run_one(args, output, root, mode, trial, expected):
         raise RuntimeError(f"Port {args.port} is already in use; stop your existing server first")
     env=mode_env(os.environ,mode,Path(args.profile).resolve())
     selected={k:env[k] for k in sorted(set(COMMON)|{
-        "NANOSERVE_WEIGHT_QUANTIZATION","NANOSERVE_INT8_BACKEND",
-        "NANOSERVE_INT4_BACKEND","NANOSERVE_INT4_DISPATCH_PROFILE"})}
+        "ISOCLINE_INFER_WEIGHT_QUANTIZATION","ISOCLINE_INFER_INT8_BACKEND",
+        "ISOCLINE_INFER_INT4_BACKEND","ISOCLINE_INFER_INT4_DISPATCH_PROFILE"})}
     (output/f"{stem}_env.json").write_text(json.dumps(selected,indent=2),encoding="utf-8")
     command=[sys.executable,"-u","run_server.py","--host","127.0.0.1",
              "--port",str(args.port),"--threads",str(args.threads),"--loop","selector"]
@@ -249,8 +249,8 @@ def main():
         if not path.is_file(): p.error(f"Missing expected file: {path}")
     if not idle_port(args.port): p.error(f"Port {args.port} is busy. Stop your existing server.")
     # Current local config is authoritative: never overwrite scheduler settings.
-    from nanoserve.server.config import ServerConfig
-    from nanoserve.config import ModelConfig
+    from isocline_infer.server.config import ServerConfig
+    from isocline_infer.config import ModelConfig
     c=ServerConfig()
     expected_settings={"num_blocks":1024,"block_size":16,"max_running_requests":32,
                        "enable_prefix_cache":True,"model_name":"qwen2.5-0.5b"}

@@ -1,5 +1,5 @@
 import unittest
-from nanoserve.models.native_mixed_policy import policy_for,projection_counts
+from isocline_infer.models.native_mixed_policy import policy_for,projection_counts
 from apply_native_mixed_v7 import transform
 
 class TestPolicy(unittest.TestCase):
@@ -20,12 +20,12 @@ from pathlib import Path
 def load_model(model_path,weight_quantization,device,dtype):
     if weight_quantization not in ("fp16", "int8", "int4"):
         raise ValueError("expected fp16, int8 or int4")
-    # NANOSERVE_INT4_NATIVE_V5
+    # ISOCLINE_INFER_INT4_NATIVE_V5
     model_path = Path(model_path)
     return model
 '''
         updated=transform(src)
         self.assertEqual(transform(updated),updated)
         self.assertIn("prepare_native_mixed(device, dtype)",updated)
-        with self.assertRaises(RuntimeError):transform(src.replace("# NANOSERVE_INT4_NATIVE_V5",""))
+        with self.assertRaises(RuntimeError):transform(src.replace("# ISOCLINE_INFER_INT4_NATIVE_V5",""))
 if __name__=="__main__":unittest.main()

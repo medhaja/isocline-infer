@@ -12,7 +12,7 @@ import time
 
 from benchmarks.benchmark_precision_serving import (COMMON,idle_port,wait_ready,
     ensure_graph_settings,stop_child,parse_benchmark,mode_env)
-from nanoserve.models.native_mixed_policy import PRESETS,policy_for,projection_counts
+from isocline_infer.models.native_mixed_policy import PRESETS,policy_for,projection_counts
 
 
 def run_policy(root,out,args,name,trial,layers):
@@ -22,12 +22,12 @@ def run_policy(root,out,args,name,trial,layers):
     if not idle_port(args.port):
         raise RuntimeError("Benchmark port is busy; stop the existing server")
     env=mode_env(os.environ,"int4",Path(args.profile).resolve())
-    env.update(NANOSERVE_WEIGHT_QUANTIZATION="mixed",
-               NANOSERVE_MIXED_POLICY=name,
-               NANOSERVE_INT8_BACKEND="adaptive",
-               NANOSERVE_INT4_BACKEND="adaptive")
+    env.update(ISOCLINE_INFER_WEIGHT_QUANTIZATION="mixed",
+               ISOCLINE_INFER_MIXED_POLICY=name,
+               ISOCLINE_INFER_INT8_BACKEND="adaptive",
+               ISOCLINE_INFER_INT4_BACKEND="adaptive")
     (out/f"{stem}_env.json").write_text(json.dumps({
-        k:v for k,v in env.items() if k.startswith("NANOSERVE_") or k in COMMON},indent=2),encoding="utf-8")
+        k:v for k,v in env.items() if k.startswith("ISOCLINE_INFER_") or k in COMMON},indent=2),encoding="utf-8")
     command=[sys.executable,"-u","run_server.py","--host","127.0.0.1",
              "--port",str(args.port),"--threads",str(args.threads),"--loop","selector"]
     counts=projection_counts(policy_for(name),layers)
@@ -89,8 +89,8 @@ def main():
     for path in (root/"run_server.py",root/"benchmarks/benchmark_padded_graph.py",Path(args.profile)):
         if not path.is_file():p.error(f"Missing {path}")
     if not idle_port(args.port):p.error("Stop your existing server")
-    from nanoserve.server.config import ServerConfig
-    from nanoserve.config import ModelConfig
+    from isocline_infer.server.config import ServerConfig
+    from isocline_infer.config import ModelConfig
     c=ServerConfig()
     for key,value in dict(num_blocks=1024,block_size=16,max_running_requests=32,
                           enable_prefix_cache=True,model_name="qwen2.5-0.5b").items():

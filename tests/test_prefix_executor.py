@@ -1,9 +1,9 @@
 import pytest
 import torch
 
-from nanoserve.config import ModelConfig
-from nanoserve.models.qwen import QwenForCausalLM
-from nanoserve.engine.prefix_executor import PrefixModelExecutor
+from isocline_infer.config import ModelConfig
+from isocline_infer.models.qwen import QwenForCausalLM
+from isocline_infer.engine.prefix_executor import PrefixModelExecutor
 
 
 @pytest.fixture

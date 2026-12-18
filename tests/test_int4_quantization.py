@@ -3,7 +3,7 @@ import torch
 from torch import nn
 from torch.nn import functional as F
 
-from nanoserve.models.int4_quantization import (
+from isocline_infer.models.int4_quantization import (
     Int4Linear, quantize_groupwise_int4, unpack_int4, quantize_model_int4,
 )
 

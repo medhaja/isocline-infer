@@ -1,4 +1,6 @@
-# NanoServe INT4 V5 — native model integration (opt-in)
+# Isocline Infer INT4 V5 — native model integration (opt-in)
+
+> Historical milestone notes. The current repository already includes these changes. Do not reapply the old patch-installation commands; original hash-bound installers are archived under `history/v2_pre_rebrand/patches/`.
 
 Prerequisites: reference INT4 loader patch applied, V1–V4 native kernels
 installed, V4 GPU tests passed, and the measured V4 profile JSON in the repo
@@ -22,18 +24,18 @@ mode. Preload all three extensions serially before any graph capture.
 
 ## Installation and standalone checks
 
-Stop existing server. Extract this ZIP into NanoServe root, then run:
+Stop existing server. Extract this ZIP into Isocline Infer root, then run:
 
 ```powershell
-conda activate nanoserve
+# Activate your existing Python/CUDA development environment first.
 .\setup_cuda_env.ps1
 $env:TORCH_CUDA_ARCH_LIST = "8.6"
 $env:MAX_JOBS = "2"
-$env:NANOSERVE_INT4_GROUP_SIZE = "64"
-$env:NANOSERVE_INT4_DISPATCH_PROFILE = "$PWD\int4_dispatch_sm86_g64.json"
-$env:NANOSERVE_INT4_BACKEND = "reference"
-$env:NANOSERVE_INT8_BACKEND = "reference"
-$env:NANOSERVE_WEIGHT_QUANTIZATION = "fp16"
+$env:ISOCLINE_INFER_INT4_GROUP_SIZE = "64"
+$env:ISOCLINE_INFER_INT4_DISPATCH_PROFILE = "$PWD\int4_dispatch_sm86_g64.json"
+$env:ISOCLINE_INFER_INT4_BACKEND = "reference"
+$env:ISOCLINE_INFER_INT8_BACKEND = "reference"
+$env:ISOCLINE_INFER_WEIGHT_QUANTIZATION = "fp16"
 python .\apply_int4_native_v5.py --check
 python .\apply_int4_native_v5.py
 python -m unittest discover -s tests -p test_int4_v5_offline.py -v
@@ -64,15 +66,15 @@ No full native serving claim until running end-to-end tests with native mode.
 
 With the correct profile path set, configure:
 ```powershell
-$env:NANOSERVE_WEIGHT_QUANTIZATION = "int4"
-$env:NANOSERVE_INT4_BACKEND = "adaptive"
-$env:NANOSERVE_INT4_GROUP_SIZE = "64"
+$env:ISOCLINE_INFER_WEIGHT_QUANTIZATION = "int4"
+$env:ISOCLINE_INFER_INT4_BACKEND = "adaptive"
+$env:ISOCLINE_INFER_INT4_GROUP_SIZE = "64"
 ```
 Then start your existing server command. Loader should log adaptive modules
 168/168 for the 24-layer Qwen2.5-0.5B model. Roll back to reference mode by
-setting NANOSERVE_INT4_BACKEND=reference or NANOSERVE_WEIGHT_QUANTIZATION=fp16;
+setting ISOCLINE_INFER_INT4_BACKEND=reference or ISOCLINE_INFER_WEIGHT_QUANTIZATION=fp16;
 no source removal required. In case you need to undo the loader edit, the
-installer saves nanoserve/models/weight_loader.py.before_int4_native_v5;
+installer saves isocline_infer/models/weight_loader.py.before_int4_native_v5;
 restore it manually only after stopping the server. Do not overwrite newer
 loader edits accidentally.
 

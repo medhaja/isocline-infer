@@ -6,19 +6,19 @@ from pathlib import Path
 import shutil
 import tempfile
 
-TARGET=Path("nanoserve/models/int4_native_model.py")
+TARGET=Path("isocline_infer/models/int4_native_model.py")
 OLD="    return ModelInt4Dispatch(profile, device)\n"
-NEW='''    # NANOSERVE_INT4_TILED_M2
-    overlay_path = os.environ.get("NANOSERVE_INT4_TILED_PROFILE")
+NEW='''    # ISOCLINE_INFER_INT4_TILED_M2
+    overlay_path = os.environ.get("ISOCLINE_INFER_INT4_TILED_PROFILE")
     if overlay_path:
-        from nanoserve.models.int4_tiled_dispatch import TiledModelInt4Dispatch
+        from isocline_infer.models.int4_tiled_dispatch import TiledModelInt4Dispatch
         return TiledModelInt4Dispatch(profile, device, overlay_path=overlay_path,
                                       base_profile_path=profile_path)
     return ModelInt4Dispatch(profile, device)
 '''
 
 def transform(source):
-    if "# NANOSERVE_INT4_TILED_M2" in source:
+    if "# ISOCLINE_INFER_INT4_TILED_M2" in source:
         if NEW in source:return source
         raise RuntimeError("M2 marker differs; refusing source edit")
     if "class ModelInt4Dispatch:" not in source or source.count(OLD)!=1:

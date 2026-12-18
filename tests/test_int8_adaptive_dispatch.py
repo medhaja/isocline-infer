@@ -1,8 +1,8 @@
 import pytest
 import torch
 from torch import nn
-from nanoserve.kernels.int8_dispatch import choose_kernel, prepare_adaptive
-from nanoserve.models.quantization import Int8Linear
+from isocline_infer.kernels.int8_dispatch import choose_kernel, prepare_adaptive
+from isocline_infer.models.quantization import Int8Linear
 
 
 @pytest.mark.parametrize("m,k,n,name,split", [

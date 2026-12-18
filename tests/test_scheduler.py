@@ -1,21 +1,21 @@
 import pytest
 import torch
 
-from nanoserve.config import ModelConfig
+from isocline_infer.config import ModelConfig
 
-from nanoserve.models.qwen import QwenForCausalLM
+from isocline_infer.models.qwen import QwenForCausalLM
 
-from nanoserve.engine.batch_executor import (
+from isocline_infer.engine.batch_executor import (
     BatchedModelExecutor
 )
 
-from nanoserve.engine.request import InferenceRequest
+from isocline_infer.engine.request import InferenceRequest
 
-from nanoserve.engine.scheduler import (
+from isocline_infer.engine.scheduler import (
     ContinuousBatchingScheduler
 )
 
-from nanoserve.engine.scheduler_config import (
+from isocline_infer.engine.scheduler_config import (
     SchedulerConfig
 )
 

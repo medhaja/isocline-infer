@@ -1,7 +1,7 @@
 import torch
 from types import SimpleNamespace
-from nanoserve.engine.batch import BatchSegment, PackedBatch
-from nanoserve.engine.batched_graph import classify_graph, graph_key, BatchedDecodeGraphs
+from isocline_infer.engine.batch import BatchSegment, PackedBatch
+from isocline_infer.engine.batched_graph import classify_graph, graph_key, BatchedDecodeGraphs
 
 
 def batch(lengths):
@@ -29,8 +29,8 @@ def test_classification():
 
 
 def test_fallback_counters(monkeypatch):
-    monkeypatch.setenv('NANOSERVE_PADDED_GRAPH','0')
-    monkeypatch.setenv('NANOSERVE_MAX_DECODE_GRAPHS','0')
+    monkeypatch.setenv('ISOCLINE_INFER_PADDED_GRAPH','0')
+    monkeypatch.setenv('ISOCLINE_INFER_MAX_DECODE_GRAPHS','0')
     cache=SimpleNamespace(graph_scratch_slots=0,bytes_per_token=1)
     g=BatchedDecodeGraphs(None,cache,'cpu')
     assert g.try_forward(batch([40])) is None

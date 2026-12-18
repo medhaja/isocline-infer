@@ -6,28 +6,28 @@ from pathlib import Path
 import shutil
 import tempfile
 
-TARGET=Path("nanoserve/models/weight_loader.py")
+TARGET=Path("isocline_infer/models/weight_loader.py")
 TEST=Path("tests/test_int8_weight_loader.py")
-MARKER="# NANOSERVE_INT4_REFERENCE_V1"
+MARKER="# ISOCLINE_INFER_INT4_REFERENCE_V1"
 EDITS=[
     ('if weight_quantization not in ("fp16", "int8"):',
      'if weight_quantization not in ("fp16", "int8", "int4"):'),
     ('"expected fp16 or int8"',
      '"expected fp16, int8 or int4"'),
     ('    return model\n',
-     '''    # NANOSERVE_INT4_REFERENCE_V1
+     '''    # ISOCLINE_INFER_INT4_REFERENCE_V1
     if weight_quantization == "int4":
-        from nanoserve.models.int4_quantization import quantize_model_int4
+        from isocline_infer.models.int4_quantization import quantize_model_int4
 
-        group_size = int(os.environ.get("NANOSERVE_INT4_GROUP_SIZE", "128"))
+        group_size = int(os.environ.get("ISOCLINE_INFER_INT4_GROUP_SIZE", "128"))
         report = quantize_model_int4(model, group_size)
         mib = 1024 ** 2
         print(
-            f"[NanoServe] Weight quantization: INT4 reference (group_size={group_size}, FP32 scales)",
+            f"[Isocline Infer] Weight quantization: INT4 reference (group_size={group_size}, FP32 scales)",
             flush=True
         )
         print(
-            f"[NanoServe] Quantized linear layers: {report.layers}; "
+            f"[Isocline Infer] Quantized linear layers: {report.layers}; "
             f"weight elements: {report.weight_elements:,}; "
             f"persistent weight storage: {report.original_bytes / mib:.2f} -> "
             f"{report.quantized_bytes / mib:.2f} MiB "
@@ -45,7 +45,7 @@ def transform(source):
         if all(new in source for _,new in EDITS):
             return source
         raise RuntimeError("INT4 patch marker found but source differs; no changes made")
-    if "from nanoserve.models.quantization import quantize_model_int8" not in source:
+    if "from isocline_infer.models.quantization import quantize_model_int8" not in source:
         raise RuntimeError("Reference INT8 loader anchor missing; no changes made")
     for old,new in EDITS:
         if source.count(old)!=1:
@@ -58,8 +58,8 @@ def transform(source):
 def transform_test(source):
     # INT4 was deliberately unsupported in the original reference test.
     # Preserve the rejection assertion; change only the invalid-mode sentinel.
-    old='monkeypatch.setenv("NANOSERVE_WEIGHT_QUANTIZATION", "int4")'
-    new='monkeypatch.setenv("NANOSERVE_WEIGHT_QUANTIZATION", "int3")'
+    old='monkeypatch.setenv("ISOCLINE_INFER_WEIGHT_QUANTIZATION", "int4")'
+    new='monkeypatch.setenv("ISOCLINE_INFER_WEIGHT_QUANTIZATION", "int3")'
     if source.count(old)==1 and source.count(new)==0:
         updated=source.replace(old,new,1)
         ast.parse(updated,filename=str(TEST))

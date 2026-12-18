@@ -36,30 +36,30 @@ def emit(value):
 def child_env(profile,limit,precision):
     # No stale checkpoint, experimental kernel, tiled overlay, or compressed
     # cache settings inherited from earlier experiments.
-    env={k:v for k,v in os.environ.items() if not k.startswith("NANOSERVE_")}
-    env.update(NANOSERVE_WEIGHT_QUANTIZATION="int4_stream",NANOSERVE_INT4_BACKEND="adaptive",
-               NANOSERVE_INT4_GROUP_SIZE="64",NANOSERVE_INT4_LOAD_ROWS="512",
-               NANOSERVE_INT4_DISPATCH_PROFILE=str(Path(profile).resolve()),
-               NANOSERVE_KV_CACHE_DTYPE="fp16",NANOSERVE_PREFILL_ATTENTION="reference",
-               NANOSERVE_ATTENTION_PRECISION=precision,NANOSERVE_BATCHED_GRAPH="1",
-               NANOSERVE_PADDED_GRAPH="1",NANOSERVE_GRAPH_GREEDY="1",
-               NANOSERVE_REUSE_GRAPH_METADATA="1",NANOSERVE_VECTORIZED_DECODE="1",
-               NANOSERVE_MAX_DECODE_GRAPHS="8",NANOSERVE_GRAPH_MAX_CONTEXT=str(limit),
-               NANOSERVE_LONG_GRAPH_MAX_BATCH="4",NANOSERVE_MAX_CONTEXT_PADDING_RATIO="2.0",
-               NANOSERVE_NATIVE_PAGED_ATTENTION="0",NANOSERVE_NATIVE_RMSNORM="0",
-               NANOSERVE_FUSED_RESIDUAL_RMSNORM="0",NANOSERVE_FUSED_SWIGLU="0")
+    env={k:v for k,v in os.environ.items() if not k.startswith("ISOCLINE_INFER_")}
+    env.update(ISOCLINE_INFER_WEIGHT_QUANTIZATION="int4_stream",ISOCLINE_INFER_INT4_BACKEND="adaptive",
+               ISOCLINE_INFER_INT4_GROUP_SIZE="64",ISOCLINE_INFER_INT4_LOAD_ROWS="512",
+               ISOCLINE_INFER_INT4_DISPATCH_PROFILE=str(Path(profile).resolve()),
+               ISOCLINE_INFER_KV_CACHE_DTYPE="fp16",ISOCLINE_INFER_PREFILL_ATTENTION="reference",
+               ISOCLINE_INFER_ATTENTION_PRECISION=precision,ISOCLINE_INFER_BATCHED_GRAPH="1",
+               ISOCLINE_INFER_PADDED_GRAPH="1",ISOCLINE_INFER_GRAPH_GREEDY="1",
+               ISOCLINE_INFER_REUSE_GRAPH_METADATA="1",ISOCLINE_INFER_VECTORIZED_DECODE="1",
+               ISOCLINE_INFER_MAX_DECODE_GRAPHS="8",ISOCLINE_INFER_GRAPH_MAX_CONTEXT=str(limit),
+               ISOCLINE_INFER_LONG_GRAPH_MAX_BATCH="4",ISOCLINE_INFER_MAX_CONTEXT_PADDING_RATIO="2.0",
+               ISOCLINE_INFER_NATIVE_PAGED_ATTENTION="0",ISOCLINE_INFER_NATIVE_RMSNORM="0",
+               ISOCLINE_INFER_FUSED_RESIDUAL_RMSNORM="0",ISOCLINE_INFER_FUSED_SWIGLU="0")
     return env
 
 
 def serve(a):
     import torch
     import uvicorn
-    from nanoserve.config import ModelConfig
-    from nanoserve.server.app import create_app
-    from nanoserve.server.config import ServerConfig
-    from nanoserve.server.worker import InferenceWorker
+    from isocline_infer.config import ModelConfig
+    from isocline_infer.server.app import create_app
+    from isocline_infer.server.config import ServerConfig
+    from isocline_infer.server.worker import InferenceWorker
     from benchmarks.benchmark_attention_precision_m7a1 import packed_run
-    from nanoserve.models.int4_native_model import NativeInt4Linear
+    from isocline_infer.models.int4_native_model import NativeInt4Linear
 
     torch.set_num_threads(1)
     torch.set_num_interop_threads(1)
@@ -87,12 +87,12 @@ def serve(a):
                 # including graph replay. This is deliberately outside HTTP timing.
                 result=packed_run(self.executor,ids,self.tokenizer,max_new=8)
                 graph=self.executor.decode_graphs.stats()
-                write(a.preflight,dict(model=a.model,precision=os.environ["NANOSERVE_ATTENTION_PRECISION"],
+                write(a.preflight,dict(model=a.model,precision=os.environ["ISOCLINE_INFER_ATTENTION_PRECISION"],
                       prompt_tokens=len(ids[0]),result=result,graph=graph,
                       gpu=torch.cuda.get_device_name(),torch=str(torch.__version__)))
                 if not result["passed"]:
                     raise RuntimeError("Nonfinite or degenerate preflight")
-                if int(os.environ["NANOSERVE_GRAPH_MAX_CONTEXT"])==2048:
+                if int(os.environ["ISOCLINE_INFER_GRAPH_MAX_CONTEXT"])==2048:
                     if not any("x2048" in key and n>0 for key,n in graph["replays_by_key"].items()):
                         raise RuntimeError("Expected long-context logits graph replay")
     config=ServerConfig(model_path=a.model,model_name=a.name,host="127.0.0.1",port=a.port,
@@ -218,7 +218,7 @@ def run_arm(a,model,name,precision,limit,output):
     env=child_env(a.profile,limit,precision)
     command=[sys.executable,"-u","-m",MODULE,"--serve","--model",model,"--name",name,
              "--port",str(a.port),"--preflight",str(preflight)]
-    write(folder/"environment.json",{k:v for k,v in env.items() if k.startswith("NANOSERVE_")})
+    write(folder/"environment.json",{k:v for k,v in env.items() if k.startswith("ISOCLINE_INFER_")})
     start=time.perf_counter()
     with (folder/"server.log").open("w",encoding="utf-8") as log:
         child=subprocess.Popen(command,env=env,stdout=log,stderr=subprocess.STDOUT)

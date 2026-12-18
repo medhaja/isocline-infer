@@ -18,23 +18,23 @@ def main():
     a=p.parse_args()
     if not 2<=a.steps<=32:p.error("steps must be 2..32")
     # Explicitly set the paired graph regime before importing model modules.
-    os.environ.update(NANOSERVE_BATCHED_GRAPH="1",NANOSERVE_PADDED_GRAPH="1",
-                      NANOSERVE_REUSE_GRAPH_METADATA="1",NANOSERVE_MAX_DECODE_GRAPHS="6",
-                      NANOSERVE_MAX_CONTEXT_PADDING_RATIO="3",NANOSERVE_GRAPH_GREEDY="0",
-                      NANOSERVE_VECTORIZED_DECODE="1",NANOSERVE_NATIVE_PAGED_ATTENTION="0")
-    from nanoserve.server.config import ServerConfig
-    from nanoserve.models.weight_loader import load_model
-    from nanoserve.models.tokenizer import Tokenizer
-    from nanoserve.engine.batch_executor import BatchedModelExecutor
-    from nanoserve.engine.batch import BatchItem
-    from nanoserve.memory.int8_paged_cache import Int8PagedKVCache
+    os.environ.update(ISOCLINE_INFER_BATCHED_GRAPH="1",ISOCLINE_INFER_PADDED_GRAPH="1",
+                      ISOCLINE_INFER_REUSE_GRAPH_METADATA="1",ISOCLINE_INFER_MAX_DECODE_GRAPHS="6",
+                      ISOCLINE_INFER_MAX_CONTEXT_PADDING_RATIO="3",ISOCLINE_INFER_GRAPH_GREEDY="0",
+                      ISOCLINE_INFER_VECTORIZED_DECODE="1",ISOCLINE_INFER_NATIVE_PAGED_ATTENTION="0")
+    from isocline_infer.server.config import ServerConfig
+    from isocline_infer.models.weight_loader import load_model
+    from isocline_infer.models.tokenizer import Tokenizer
+    from isocline_infer.engine.batch_executor import BatchedModelExecutor
+    from isocline_infer.engine.batch import BatchItem
+    from isocline_infer.memory.int8_paged_cache import Int8PagedKVCache
     cfg=ServerConfig()
     model=load_model(cfg.model_path,weight_quantization="fp16").eval()
     tokenizer=Tokenizer(cfg.model_path)
     ids=[tokenizer.encode_chat([{"role":"user","content":s}]) for s in PROMPTS]
-    os.environ["NANOSERVE_KV_CACHE_DTYPE"]="fp16"
+    os.environ["ISOCLINE_INFER_KV_CACHE_DTYPE"]="fp16"
     fp=BatchedModelExecutor(model,num_blocks=64,block_size=16)
-    os.environ["NANOSERVE_KV_CACHE_DTYPE"]="int8"
+    os.environ["ISOCLINE_INFER_KV_CACHE_DTYPE"]="int8"
     quant=BatchedModelExecutor(model,num_blocks=64,block_size=16)
     assert isinstance(quant.cache,Int8PagedKVCache)
     states=[[ex.create_request(f"q{i}") for i in range(len(ids))] for ex in (fp,quant)]

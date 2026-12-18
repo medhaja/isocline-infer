@@ -1,4 +1,6 @@
-# NanoServe V2-M3A: INT8 paged KV reference data plane
+# Isocline Infer V2-M3A: INT8 paged KV reference data plane
+
+> Historical milestone notes. The current repository already includes these changes. Do not reapply the old patch-installation commands; original hash-bound installers are archived under `history/v2_pre_rebrand/patches/`.
 
 This patch is additive. It does not change the serving model, PagedKVCache,
 prefix cache, scheduler, native attention, allocator or M2 default. M2 serving
@@ -24,7 +26,7 @@ M2 serving completed, but M2 GPU correctness/microbenchmark logs were not provid
   Random-tensor quality is not actual model quality.
 
 ## Run
-Activate the NanoServe Conda environment and use the repo root:
+Activate the Isocline Infer Conda environment and use the repo root:
     .\setup_cuda_env.ps1
     python -m pytest tests/test_int8_kv_layout_m3.py tests/test_int8_kv_reference_m3.py -v
     python -u -m benchmarks.benchmark_int8_kv_reference
@@ -38,4 +40,4 @@ It runs isolated from the server and uses the previous V3 graph timing helper.
 Only the three stdlib layout tests and Python syntax compilation ran in the
 authoring environment (no PyTorch/CUDA). Validate the full test matrix locally.
 For M3B, provide current source snapshot (only .py/.cpp/.cu/.cuh/.h/.hpp
-under nanoserve/) before modifying existing cache or real attention paths.
+under isocline_infer/) before modifying existing cache or real attention paths.

@@ -51,7 +51,7 @@ def digest(model):
 
 
 def load(path,mode):
-    from nanoserve.models.weight_loader import load_model
+    from isocline_infer.models.weight_loader import load_model
     clean();before=memory()
     torch.cuda.reset_peak_memory_stats()
     start=time.perf_counter()
@@ -71,8 +71,8 @@ def load(path,mode):
 def native_quality(model,tok):
     # Compare actual native kernels with the IDENTICAL packed buffers
     # interpreted by reference Int4Linear. No second model or requantization.
-    from nanoserve.models.int4_quantization import Int4Linear
-    from nanoserve.models.int4_native_model import NativeInt4Linear
+    from isocline_infer.models.int4_quantization import Int4Linear
+    from isocline_infer.models.int4_native_model import NativeInt4Linear
     counts=sum(isinstance(m,NativeInt4Linear) for m in model.modules())
     samples=[]
     for prompt in ("What is the capital of Karnataka?","Explain continuous batching in one sentence."):
@@ -100,7 +100,7 @@ LONG=("A paged cache uses fixed blocks and a scheduler admits requests when reso
 
 @torch.inference_mode()
 def generate(ex,prompts,tok,max_new,chunk):
-    from nanoserve.engine.batch import BatchItem
+    from isocline_infer.engine.batch import BatchItem
     states=[ex.create_request(f"r{i}") for i in range(len(prompts))]
     out=[[] for p in prompts];pending={}
     start=time.perf_counter()
@@ -136,9 +136,9 @@ def generate(ex,prompts,tok,max_new,chunk):
 
 
 def bench_model(model,path,args):
-    from nanoserve.models.tokenizer import Tokenizer
-    from nanoserve.engine.batch_executor import BatchedModelExecutor
-    from nanoserve.memory.large_model_budget import plan_fp16_blocks
+    from isocline_infer.models.tokenizer import Tokenizer
+    from isocline_infer.engine.batch_executor import BatchedModelExecutor
+    from isocline_infer.memory.large_model_budget import plan_fp16_blocks
     tok=Tokenizer(path)
     quality=native_quality(model,tok)
     emit(stage="native_quality",model=str(path),**quality)
@@ -149,7 +149,7 @@ def bench_model(model,path,args):
     plan=plan_fp16_blocks(model.config,free,target_tokens=args.cache_tokens,
                           minimum_tokens=1200,reserve_mib=args.reserve_mib)
     emit(stage="cache_budget",model=str(path),**asdict(plan))
-    os.environ["NANOSERVE_BATCHED_GRAPH"]="1"
+    os.environ["ISOCLINE_INFER_BATCHED_GRAPH"]="1"
     ex=BatchedModelExecutor(model,num_blocks=plan.num_blocks,block_size=16)
     short=[list(tok.encode_chat([{"role":"user","content":p}])) for p in PROMPTS]
     long=list(tok.encode_chat([{"role":"user","content":LONG}]))[:1024]
@@ -198,14 +198,14 @@ def main():
     a=p.parse_args()
     if not 1<=a.repeats<=5 or not 2<=a.max_new_tokens<=64 or a.cache_tokens<1200:
         p.error("Invalid benchmark settings")
-    os.environ.update(NANOSERVE_INT4_BACKEND="adaptive",NANOSERVE_INT4_GROUP_SIZE="64",
-                      NANOSERVE_INT4_LOAD_ROWS="512",NANOSERVE_KV_CACHE_DTYPE="fp16",
-                      NANOSERVE_PREFILL_ATTENTION="reference",NANOSERVE_BATCHED_GRAPH="0",
-                      NANOSERVE_PADDED_GRAPH="1",NANOSERVE_GRAPH_GREEDY="1",
-                      NANOSERVE_REUSE_GRAPH_METADATA="1",NANOSERVE_MAX_DECODE_GRAPHS="6",
-                      NANOSERVE_VECTORIZED_DECODE="1",NANOSERVE_NATIVE_PAGED_ATTENTION="0",
-                      NANOSERVE_NATIVE_RMSNORM="0",NANOSERVE_FUSED_RESIDUAL_RMSNORM="0",
-                      NANOSERVE_FUSED_SWIGLU="0")
+    os.environ.update(ISOCLINE_INFER_INT4_BACKEND="adaptive",ISOCLINE_INFER_INT4_GROUP_SIZE="64",
+                      ISOCLINE_INFER_INT4_LOAD_ROWS="512",ISOCLINE_INFER_KV_CACHE_DTYPE="fp16",
+                      ISOCLINE_INFER_PREFILL_ATTENTION="reference",ISOCLINE_INFER_BATCHED_GRAPH="0",
+                      ISOCLINE_INFER_PADDED_GRAPH="1",ISOCLINE_INFER_GRAPH_GREEDY="1",
+                      ISOCLINE_INFER_REUSE_GRAPH_METADATA="1",ISOCLINE_INFER_MAX_DECODE_GRAPHS="6",
+                      ISOCLINE_INFER_VECTORIZED_DECODE="1",ISOCLINE_INFER_NATIVE_PAGED_ATTENTION="0",
+                      ISOCLINE_INFER_NATIVE_RMSNORM="0",ISOCLINE_INFER_FUSED_RESIDUAL_RMSNORM="0",
+                      ISOCLINE_INFER_FUSED_SWIGLU="0")
     if not torch.cuda.is_available():raise RuntimeError("CUDA required")
     # Existing 0.5B can fit unquantized; compare exact packed state hashes
     # under the former and streaming load routes without retaining both.

@@ -1,4 +1,6 @@
-# NanoServe V2-M3C: grouped INT8 KV corrective experiment
+# Isocline Infer V2-M3C: grouped INT8 KV corrective experiment
+
+> Historical milestone notes. The current repository already includes these changes. Do not reapply the old patch-installation commands; original hash-bound installers are archived under `history/v2_pre_rebrand/patches/`.
 
 M3B compiled; 61 tests + 6 subtests passed, all 20 kernel benchmark shapes
 passed. Real Qwen smoke gate failed (14.16% worst raw relative logit RMSE vs
@@ -24,15 +26,15 @@ scale arrays and packed values. All source modifications are additive
 except one guarded factory branch in the M3B file.
 
 ## Validation
-Use your existing NanoServe repository with M3A and M3B applied.
+Use your existing Isocline Infer repository with M3A and M3B applied.
     .\setup_cuda_env.ps1
     $env:TORCH_CUDA_ARCH_LIST = "8.6"
     $env:MAX_JOBS = "2"
-    Remove-Item Env:NANOSERVE_KV_CACHE_DTYPE -ErrorAction SilentlyContinue
-    Remove-Item Env:NANOSERVE_INT8_KV_DECODE -ErrorAction SilentlyContinue
-    Remove-Item Env:NANOSERVE_INT4_TILED_PROFILE -ErrorAction SilentlyContinue
+    Remove-Item Env:ISOCLINE_INFER_KV_CACHE_DTYPE -ErrorAction SilentlyContinue
+    Remove-Item Env:ISOCLINE_INFER_INT8_KV_DECODE -ErrorAction SilentlyContinue
+    Remove-Item Env:ISOCLINE_INFER_INT4_TILED_PROFILE -ErrorAction SilentlyContinue
     python apply_int8_kv_m3c.py
-    python -m nanoserve.kernels.int8_kv_group
+    python -m isocline_infer.kernels.int8_kv_group
     python -m pytest tests/test_int8_kv_group_m3c.py -v
     python -u -m benchmarks.benchmark_int8_kv_group_m3c
     python -u -m benchmarks.benchmark_int8_kv_group_quality_m3c
@@ -53,8 +55,8 @@ or latency improvements until your logs arrive. Quality remains a smoke
 test, not comprehensive language evaluation.
 
 Opt-in after validation:
-    $env:NANOSERVE_KV_CACHE_DTYPE = "int8_g32"
-    $env:NANOSERVE_INT8_KV_DECODE = "dense"
+    $env:ISOCLINE_INFER_KV_CACHE_DTYPE = "int8_g32"
+    $env:ISOCLINE_INFER_INT8_KV_DECODE = "dense"
 Choose the tested winning format/backend only. Unset both flags to restore
 FP16. Previous M3B int8 mode remains available for comparison.
 

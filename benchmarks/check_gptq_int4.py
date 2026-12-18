@@ -9,12 +9,12 @@ import torch
 
 from benchmarks.check_mixed_precision import metrics
 from benchmarks.check_native_mixed_model import forward, parity
-from nanoserve.models.int4_calibration import convert_calibrated_model
-from nanoserve.models.int4_gptq import collect_group_hessians, convert_gptq_model
-from nanoserve.models.int4_native_model import prepare_int4_backend, enable_native_model_int4
-from nanoserve.models.int4_quantization import Int4Linear, quantize_model_int4
-from nanoserve.models.mixed_quantization import quantize_mixed_model
-from nanoserve.models.native_mixed_policy import policy_for
+from isocline_infer.models.int4_calibration import convert_calibrated_model
+from isocline_infer.models.int4_gptq import collect_group_hessians, convert_gptq_model
+from isocline_infer.models.int4_native_model import prepare_int4_backend, enable_native_model_int4
+from isocline_infer.models.int4_quantization import Int4Linear, quantize_model_int4
+from isocline_infer.models.mixed_quantization import quantize_mixed_model
+from isocline_infer.models.native_mixed_policy import policy_for
 
 # Hand-written, disjoint calibration and evaluation texts. This is a smoke
 # test and not an unbiased or comprehensive language modelling benchmark.
@@ -88,7 +88,7 @@ def cleanup():
 
 
 def load(path):
-    from nanoserve.models.weight_loader import load_model
+    from isocline_infer.models.weight_loader import load_model
     return load_model(path, device="cuda", dtype=torch.float16, weight_quantization="fp16")
 
 
@@ -103,7 +103,7 @@ def verify(model, mode):
 
 @torch.no_grad()
 def run(args):
-    from nanoserve.models.tokenizer import Tokenizer
+    from isocline_infer.models.tokenizer import Tokenizer
     tokenizer = Tokenizer(args.model_path)
     cal = [list(tokenizer.encode(s)) for s in CALIBRATION]
     hold = [list(tokenizer.encode(s)) for s in HOLDOUT]
@@ -147,11 +147,11 @@ def run(args):
         if mode == "maxabs_int4":
             quantize_model_int4(model, 64)
         elif mode in ("int8", "quality550"):
-            from nanoserve.models.mixed_quantization import PROJECTIONS
+            from isocline_infer.models.mixed_quantization import PROJECTIONS
             pol = ({p:"int8" for p in PROJECTIONS} if mode == "int8" else policy_for(mode))
             quantize_mixed_model(model, pol, 64)
         elif mode == "activation_weighted":
-            from nanoserve.models.int4_calibration import projections
+            from isocline_infer.models.int4_calibration import projections
             moments = {key:hessians[key].diagonal(dim1=-2,dim2=-1).reshape(-1)
                        [:module.in_features].to(module.weight.device).contiguous()
                        for key, _, module in projections(model)}
@@ -202,13 +202,13 @@ def main():
     if not torch.cuda.is_available():
         raise RuntimeError("CUDA required")
     if args.model_path is None:
-        from nanoserve.server.config import ServerConfig
+        from isocline_infer.server.config import ServerConfig
         args.model_path = ServerConfig().model_path
-    for flag in ("NANOSERVE_NATIVE_RMSNORM","NANOSERVE_FUSED_RESIDUAL_RMSNORM",
-                 "NANOSERVE_FUSED_SWIGLU","NANOSERVE_NATIVE_PAGED_ATTENTION"):
+    for flag in ("ISOCLINE_INFER_NATIVE_RMSNORM","ISOCLINE_INFER_FUSED_RESIDUAL_RMSNORM",
+                 "ISOCLINE_INFER_FUSED_SWIGLU","ISOCLINE_INFER_NATIVE_PAGED_ATTENTION"):
         os.environ[flag] = "0"
-    os.environ["NANOSERVE_INT4_BACKEND"] = "reference"
-    os.environ["NANOSERVE_INT8_BACKEND"] = "reference"
+    os.environ["ISOCLINE_INFER_INT4_BACKEND"] = "reference"
+    os.environ["ISOCLINE_INFER_INT8_BACKEND"] = "reference"
     torch.set_float32_matmul_precision("highest")
     torch.backends.cuda.matmul.allow_tf32 = False
     run(args)

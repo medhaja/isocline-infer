@@ -1,15 +1,17 @@
-# NanoServe V2-M6B: lower-right SDPA and compressed-KV guard
+# Isocline Infer V2-M6B: lower-right SDPA and compressed-KV guard
+
+> Historical milestone notes. The current repository already includes these changes. Do not reapply the old patch-installation commands; original hash-bound installers are archived under `history/v2_pre_rebrand/patches/`.
 
 Requires the installed M6A patch. This is an opt-in experimental prefill
 improvement. Existing reference, auto and tiled modes are preserved, as is
 the default reference attention. Pure decode and CUDA Graph routes are
 unchanged.
 
-- NANOSERVE_PREFILL_ATTENTION=guarded: exact dense FP16 PagedKVCache uses M6B.
+- ISOCLINE_INFER_PREFILL_ATTENTION=guarded: exact dense FP16 PagedKVCache uses M6B.
   Other cache classes (including all quantized subclasses) use the original
   grouped attention for every chunk, including initial chunks. This prevents
   small attention differences from changing later compressed KV writes.
-- NANOSERVE_PREFILL_ATTENTION=suffix: experimental; tries M6B on all cache
+- ISOCLINE_INFER_PREFILL_ATTENTION=suffix: experimental; tries M6B on all cache
   formats and should not be used as a release setting for compressed KV.
 - Dense square Q/K uses the existing M6A auto strategy. Rectangular chunks
   (at least 32 queries) try PyTorch's public causal_lower_right bias with

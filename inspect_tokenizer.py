@@ -1,4 +1,4 @@
-from nanoserve.models.tokenizer import Tokenizer
+from isocline_infer.models.tokenizer import Tokenizer
 
 tokenizer = Tokenizer(
     "models/qwen-0.5b"

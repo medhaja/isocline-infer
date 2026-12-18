@@ -1,4 +1,6 @@
-# NanoServe V2 M7B — bounded long-context decode graphs and real HTTP serving
+# Isocline Infer V2 M7B — bounded long-context decode graphs and real HTTP serving
+
+> Historical milestone notes. The current repository already includes these changes. Do not reapply the old patch-installation commands; original hash-bound installers are archived under `history/v2_pre_rebrand/patches/`.
 
 M7A1 validated the FP32 QK/softmax/value accumulation repair for Qwen2.5-1.5B.
 The previous graph registry supported widths up to 512. This patch changes
@@ -6,8 +8,8 @@ only the graph classification/registry configuration; it does not change
 model weights, precision arithmetic, KV pool layout, scheduler or HTTP API.
 
 ## Opt-in policy
-- NANOSERVE_GRAPH_MAX_CONTEXT=512 (unchanged default), 1024, or 2048.
-- NANOSERVE_LONG_GRAPH_MAX_BATCH=4 (default), or 1/2.
+- ISOCLINE_INFER_GRAPH_MAX_CONTEXT=512 (unchanged default), 1024, or 2048.
+- ISOCLINE_INFER_LONG_GRAPH_MAX_BATCH=4 (default), or 1/2.
   Larger graph keys above width 512 fall back to eager, including padded
   batches whose bucket size exceeds this cap. Short graphs are unaffected.
 - The existing context-padding ratio and registry capacity are still enforced.
@@ -19,7 +21,7 @@ model weights, precision arithmetic, KV pool layout, scheduler or HTTP API.
 ## Benchmark
 Requires M7A, M7A1, the V6 real HTTP benchmark helpers, validated adaptive
 INT4 G64 profile and local unquantized Qwen2.5 1.5B and 3B checkpoints.
-No new CUDA extension is built. The benchmark resets NANOSERVE_* settings
+No new CUDA extension is built. The benchmark resets ISOCLINE_INFER_* settings
 only in its child process, sets the known safe model-specific attention
 precision (1.5B fp32; 3B legacy), keeps reference prefill and FP16 KV,
 and loads native streaming INT4. Each fresh child binds localhost only.

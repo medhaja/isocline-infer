@@ -1,9 +1,11 @@
-# NanoServe V6 — controlled serving precision comparison
+# Isocline Infer V6 — controlled serving precision comparison
+
+> Historical milestone notes. The current repository already includes these changes. Do not reapply the old patch-installation commands; original hash-bound installers are archived under `history/v2_pre_rebrand/patches/`.
 
 This adds an orchestration benchmark, not inference engine or kernel changes.
 Requires the already working V5 loader integration, measured group-64 profile,
 existing run_server.py, and existing benchmarks/benchmark_padded_graph.py.
-Stop any other NanoServe server before running. No other process is killed.
+Stop any other Isocline Infer server before running. No other process is killed.
 The harness starts one server child at a time, checks health and graph settings,
 runs the same old HTTP workload, then terminates only that child.
 

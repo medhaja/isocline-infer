@@ -4,12 +4,12 @@ import re
 from pathlib import Path
 
 
-path = Path("nanoserve/models/decoder.py")
+path = Path("isocline_infer/models/decoder.py")
 
 source = path.read_text(encoding="utf-8")
 
 import_line = (
-    "from nanoserve.models.residual_norm "
+    "from isocline_infer.models.residual_norm "
     "import residual_rmsnorm"
 )
 

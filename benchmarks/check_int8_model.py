@@ -6,11 +6,11 @@ import json
 import torch
 from torch.nn import functional as F
 
-from nanoserve.models.quantization import Int8Linear
+from isocline_infer.models.quantization import Int8Linear
 
 
 def run(path, mode):
-    from nanoserve.models.weight_loader import load_model
+    from isocline_infer.models.weight_loader import load_model
     gc.collect()
     torch.cuda.empty_cache()
     torch.cuda.synchronize()
@@ -57,13 +57,13 @@ def main():
         raise RuntimeError("CUDA required for the real-checkpoint smoke test")
     path = args.model_path
     if path is None:
-        from nanoserve.server.config import ServerConfig
+        from isocline_infer.server.config import ServerConfig
         path = ServerConfig().model_path
     # Keep custom JIT extension loading out of this standalone correctness check.
     # Both modes use the same ordinary Qwen forward path.
     import os
-    for flag in ("NANOSERVE_NATIVE_RMSNORM", "NANOSERVE_FUSED_RESIDUAL_RMSNORM",
-                 "NANOSERVE_FUSED_SWIGLU", "NANOSERVE_NATIVE_PAGED_ATTENTION"):
+    for flag in ("ISOCLINE_INFER_NATIVE_RMSNORM", "ISOCLINE_INFER_FUSED_RESIDUAL_RMSNORM",
+                 "ISOCLINE_INFER_FUSED_SWIGLU", "ISOCLINE_INFER_NATIVE_PAGED_ATTENTION"):
         os.environ[flag] = "0"
     fp, base = run(path, "fp16")
     q, quant = run(path, "int8")
