@@ -2,7 +2,7 @@
 import math
 import random
 
-from nanoserve.memory.block_allocator import (
+from isocline_infer.memory.block_allocator import (
     BlockAllocator
 )
 

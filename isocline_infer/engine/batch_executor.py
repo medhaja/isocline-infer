@@ -1,0 +1,301 @@
+import os
+import time
+
+import torch
+
+from isocline_infer.engine.batch import (
+    BatchItem,
+    BatchSegment,
+    PackedBatch
+)
+
+from isocline_infer.engine.prefix_executor import (
+    PrefixModelExecutor
+)
+
+
+from isocline_infer.engine.batched_graph import BatchedDecodeGraphs
+
+
+class BatchedModelExecutor(PrefixModelExecutor):
+
+    def __init__(self, *args, **kwargs):
+
+        super().__init__(*args, **kwargs)
+
+        self.forward_calls = 0
+
+        self.computed_tokens = 0
+
+        self.max_batch_tokens = 0
+
+        self.max_batch_requests = 0
+
+        self.failed = False
+        self.decode_graphs = (
+            BatchedDecodeGraphs(self.model, self.cache, self.device)
+            if os.environ.get("ISOCLINE_INFER_BATCHED_GRAPH", "0") == "1"
+            and self.device.type == "cuda"
+            else None
+        )
+        self.graph_greedy = os.environ.get("ISOCLINE_INFER_GRAPH_GREEDY", "0") == "1"
+        self.profile = os.environ.get("ISOCLINE_INFER_PROFILE", "0") == "1"
+
+    def memory_stats(self):
+        stats = super().memory_stats()
+        if self.decode_graphs is not None:
+            stats["decode_graphs"] = self.decode_graphs.stats()
+        return stats
+
+    def additional_blocks(self, state, count):
+
+        self.cache.validate_state(state)
+
+        target = state.length + count
+
+        if target > self.model.config.max_position_embeddings:
+            raise ValueError("Context limit exceeded")
+
+        required = state.required_blocks(target)
+
+        additional = max(
+            0,
+            required - state.num_blocks
+        )
+
+        return (
+            additional
+            + int(self.prefix.needs_copy_on_write(state))
+        )
+
+    def build_batch(self, items):
+
+        token_ids = []
+
+        positions = []
+
+        write_slots = []
+
+        last_indices = []
+
+        segments = []
+
+        for item in items:
+
+            state = item.state
+
+            count = len(item.token_ids)
+
+            past_length = state.length
+
+            end_length = past_length + count
+
+            start = len(token_ids)
+
+            end = start + count
+
+            token_ids.extend(item.token_ids)
+
+            positions.extend(
+                range(past_length, end_length)
+            )
+
+            write_slots.extend(
+                state.physical_slot(pos)
+                for pos in range(
+                    past_length,
+                    end_length
+                )
+            )
+
+            read_slots = self.cache.slot_mapping(
+                state,
+                0,
+                end_length
+            )
+
+            last_indices.append(end - 1)
+
+            segments.append(
+                BatchSegment(
+                    request_id=state.request_id,
+                    start=start,
+                    end=end,
+                    past_length=past_length,
+                    read_slots=read_slots
+                )
+            )
+
+        def tensor(values):
+
+            return torch.tensor(
+                values,
+                device=self.device,
+                dtype=torch.long
+            )
+
+        return PackedBatch(
+
+            input_ids=tensor(token_ids).unsqueeze(0),
+
+            positions=tensor(positions),
+
+            write_slots=tensor(write_slots),
+
+            last_indices=tensor(last_indices),
+
+            segments=segments
+        )
+
+    @torch.inference_mode()
+    def execute_batch(self, items, *, greedy=False):
+        """Return one logits row per item, or one token ID per item in greedy mode."""
+
+        if self.failed:
+            raise RuntimeError("Executor is invalidated")
+
+        profile = self.profile
+        started = time.perf_counter() if profile else 0.0
+        items = list(items)
+
+        if not items:
+            raise ValueError("Empty batch")
+
+        seen = set()
+
+        required = 0
+
+        for item in items:
+
+            self.cache.validate_state(item.state)
+
+            request_id = item.state.request_id
+
+            if request_id in seen:
+                raise ValueError("Duplicate request")
+
+            seen.add(request_id)
+
+            if not item.token_ids:
+                raise ValueError("Empty batch segment")
+
+            if any(
+                t < 0 or t >= self.model.config.vocab_size
+                for t in item.token_ids
+            ):
+                raise ValueError("Invalid token ID")
+
+            required += self.additional_blocks(
+                item.state,
+                len(item.token_ids)
+            )
+
+        # Preflight the complete batch before allocation.
+        self.prefix.ensure_free(required)
+
+        original_sizes = {
+            item.state.request_id: item.state.num_blocks
+            for item in items
+        }
+
+        preflight_done = time.perf_counter() if profile else 0.0
+
+        try:
+
+            for item in items:
+
+                self._prepare_append(
+                    item.state,
+                    len(item.token_ids)
+                )
+
+                self.cache.reserve(
+                    item.state,
+                    len(item.token_ids)
+                )
+
+            reserve_done = time.perf_counter() if profile else 0.0
+            batch = self.build_batch(items)
+            build_done = time.perf_counter() if profile else 0.0
+
+            logits = (
+                self.decode_graphs.try_forward(batch, greedy=greedy)
+                if self.decode_graphs is not None else None
+            )
+            if logits is None:
+                logits = self.model.forward_batch(batch, self.cache)
+                if greedy:
+                    logits = logits.argmax(dim=-1)
+
+            forward_done = time.perf_counter() if profile else 0.0
+
+            # Correctness-first synchronization.
+            torch.cuda.synchronize(self.device)
+            sync_done = time.perf_counter() if profile else 0.0
+
+        except Exception:
+
+            # Do not reclaim blocks if GPU execution
+            # itself is in an unrecoverable error state.
+            try:
+                torch.cuda.synchronize(self.device)
+            except Exception:
+                self.failed = True
+                raise
+
+            for item in items:
+
+                state = item.state
+
+                old_size = original_sizes[
+                    state.request_id
+                ]
+
+                added = state.block_table[old_size:]
+
+                for block_id in added:
+
+                    self.cache.allocator.release(
+                        block_id
+                    )
+
+                del state.block_table[old_size:]
+
+            raise
+
+        for item in items:
+
+            self.cache.commit(
+                item.state,
+                len(item.token_ids)
+            )
+
+        self.forward_calls += 1
+
+        self.computed_tokens += batch.num_tokens
+
+        self.max_batch_tokens = max(
+            self.max_batch_tokens,
+            batch.num_tokens
+        )
+
+        self.max_batch_requests = max(
+            self.max_batch_requests,
+            len(items)
+        )
+
+        if profile:
+            end = time.perf_counter()
+            print(
+                f"BATCH PROFILE | Requests={len(items)} | Tokens={batch.num_tokens} | "
+                f"Preflight={(preflight_done-started)*1000:.2f}ms | "
+                f"Reserve={(reserve_done-preflight_done)*1000:.2f}ms | "
+                f"Build={(build_done-reserve_done)*1000:.2f}ms | "
+                f"ForwardHost={(forward_done-build_done)*1000:.2f}ms | "
+                f"SyncWait={(sync_done-forward_done)*1000:.2f}ms | "
+                f"CommitAndStats={(end-sync_done)*1000:.2f}ms | "
+                f"Total={(end-started)*1000:.2f}ms",
+                flush=True
+            )
+
+        return logits

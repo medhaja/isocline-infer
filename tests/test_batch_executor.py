@@ -1,17 +1,17 @@
 import pytest
 import torch
 
-from nanoserve.config import ModelConfig
+from isocline_infer.config import ModelConfig
 
-from nanoserve.models.qwen import QwenForCausalLM
+from isocline_infer.models.qwen import QwenForCausalLM
 
-from nanoserve.engine.batch import BatchItem
+from isocline_infer.engine.batch import BatchItem
 
-from nanoserve.engine.batch_executor import (
+from isocline_infer.engine.batch_executor import (
     BatchedModelExecutor
 )
 
-from nanoserve.memory.block_allocator import (
+from isocline_infer.memory.block_allocator import (
     OutOfBlocksError
 )
 

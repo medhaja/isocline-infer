@@ -3,7 +3,7 @@ import torch
 from torch import nn
 from torch.nn import functional as F
 
-from nanoserve.models.quantization import (
+from isocline_infer.models.quantization import (
     Int8Linear, quantize_model_int8, quantize_per_channel_int8,
 )
 

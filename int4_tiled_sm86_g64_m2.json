@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "kind": "nanoserve-int4-tiled-m2",
+  "kind": "isocline-infer-int4-tiled-m2",
   "group_size": 64,
   "capability": [
     8,

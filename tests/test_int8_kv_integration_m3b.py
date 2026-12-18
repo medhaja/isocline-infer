@@ -1,13 +1,13 @@
-"""Actual NanoServe paged cache allocator, prefix COW and batched model graphs."""
+"""Actual Isocline Infer paged cache allocator, prefix COW and batched model graphs."""
 import pytest
 import torch
-from nanoserve.config import ModelConfig
-from nanoserve.memory.paged_cache import PagedKVCache
-from nanoserve.memory.int8_paged_cache import Int8PagedKVCache,create_paged_cache
-from nanoserve.memory.prefix_cache import PrefixCache
-from nanoserve.engine.batch_executor import BatchedModelExecutor
-from nanoserve.engine.batch import BatchItem
-from nanoserve.models.qwen import QwenForCausalLM
+from isocline_infer.config import ModelConfig
+from isocline_infer.memory.paged_cache import PagedKVCache
+from isocline_infer.memory.int8_paged_cache import Int8PagedKVCache,create_paged_cache
+from isocline_infer.memory.prefix_cache import PrefixCache
+from isocline_infer.engine.batch_executor import BatchedModelExecutor
+from isocline_infer.engine.batch import BatchItem
+from isocline_infer.models.qwen import QwenForCausalLM
 
 pytestmark=pytest.mark.skipif(not torch.cuda.is_available(),reason="CUDA required")
 
@@ -17,10 +17,10 @@ def config():
         max_position_embeddings=256)
 
 def test_default_and_memory(monkeypatch):
-    monkeypatch.delenv("NANOSERVE_KV_CACHE_DTYPE",raising=False)
+    monkeypatch.delenv("ISOCLINE_INFER_KV_CACHE_DTYPE",raising=False)
     c=create_paged_cache(config(),8,16,"cuda")
     assert type(c) is PagedKVCache
-    monkeypatch.setenv("NANOSERVE_KV_CACHE_DTYPE","int8")
+    monkeypatch.setenv("ISOCLINE_INFER_KV_CACHE_DTYPE","int8")
     x=create_paged_cache(config(),8,16,"cuda")
     assert isinstance(x,Int8PagedKVCache)
     assert x.memory_bytes/c.memory_bytes==.53125
@@ -30,7 +30,7 @@ def test_default_and_memory(monkeypatch):
     assert x.key_scales.shape==x.keys.shape[:-1]
     assert x._storage.memory_bytes==(8*16+32)*x.bytes_per_token
     with pytest.raises(ValueError):x.reserve_graph_scratch(1)
-    monkeypatch.setenv("NANOSERVE_KV_CACHE_DTYPE","unknown")
+    monkeypatch.setenv("ISOCLINE_INFER_KV_CACHE_DTYPE","unknown")
     with pytest.raises(ValueError):create_paged_cache(config(),8,16,"cuda")
 
 @torch.no_grad()
@@ -67,14 +67,14 @@ def test_batched_model_parity_and_replay(monkeypatch,graphs):
     torch.manual_seed(836)
     cfg=config()
     m=QwenForCausalLM(cfg).eval().to("cuda",dtype=torch.float16)
-    monkeypatch.setenv("NANOSERVE_BATCHED_GRAPH","1" if graphs else "0")
-    monkeypatch.setenv("NANOSERVE_PADDED_GRAPH","1")
-    monkeypatch.setenv("NANOSERVE_REUSE_GRAPH_METADATA","1")
-    monkeypatch.setenv("NANOSERVE_MAX_CONTEXT_PADDING_RATIO","3")
-    monkeypatch.setenv("NANOSERVE_MAX_DECODE_GRAPHS","6")
-    monkeypatch.setenv("NANOSERVE_KV_CACHE_DTYPE","fp16")
+    monkeypatch.setenv("ISOCLINE_INFER_BATCHED_GRAPH","1" if graphs else "0")
+    monkeypatch.setenv("ISOCLINE_INFER_PADDED_GRAPH","1")
+    monkeypatch.setenv("ISOCLINE_INFER_REUSE_GRAPH_METADATA","1")
+    monkeypatch.setenv("ISOCLINE_INFER_MAX_CONTEXT_PADDING_RATIO","3")
+    monkeypatch.setenv("ISOCLINE_INFER_MAX_DECODE_GRAPHS","6")
+    monkeypatch.setenv("ISOCLINE_INFER_KV_CACHE_DTYPE","fp16")
     fp=BatchedModelExecutor(m,num_blocks=32,block_size=16)
-    monkeypatch.setenv("NANOSERVE_KV_CACHE_DTYPE","int8")
+    monkeypatch.setenv("ISOCLINE_INFER_KV_CACHE_DTYPE","int8")
     quant=BatchedModelExecutor(m,num_blocks=32,block_size=16)
     assert isinstance(quant.cache,Int8PagedKVCache)
     states=[[ex.create_request(f"r{i}") for i in range(3)] for ex in (fp,quant)]

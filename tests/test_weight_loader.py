@@ -2,7 +2,7 @@
 import pytest
 import torch
 
-from nanoserve.models.weight_loader import load_model
+from isocline_infer.models.weight_loader import load_model
 
 
 @pytest.fixture(scope="module")

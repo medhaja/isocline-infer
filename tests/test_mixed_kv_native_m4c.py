@@ -1,12 +1,12 @@
 import pytest
 import torch
-from nanoserve.config import ModelConfig
-from nanoserve.memory.int8_paged_cache import create_paged_cache
-from nanoserve.memory.mixed_kv_native_cache import NativeMixedKVCache,MODE
-from nanoserve.memory.mixed_kv_reference import MixedKVReferenceCache,FORMATS,quantize_field,unpack_field
-from nanoserve.memory.int8_kv_reference import reference_gqa_decode
-from nanoserve.memory.prefix_cache import PrefixCache
-from nanoserve.models.paged_attention import vectorized_decode_attention
+from isocline_infer.config import ModelConfig
+from isocline_infer.memory.int8_paged_cache import create_paged_cache
+from isocline_infer.memory.mixed_kv_native_cache import NativeMixedKVCache,MODE
+from isocline_infer.memory.mixed_kv_reference import MixedKVReferenceCache,FORMATS,quantize_field,unpack_field
+from isocline_infer.memory.int8_kv_reference import reference_gqa_decode
+from isocline_infer.memory.prefix_cache import PrefixCache
+from isocline_infer.models.paged_attention import vectorized_decode_attention
 
 pytestmark=pytest.mark.skipif(not torch.cuda.is_available(),reason="CUDA required")
 def cfg(layers=1):return ModelConfig(num_hidden_layers=layers)
@@ -98,8 +98,8 @@ def test_graph(backend):
 @pytest.mark.parametrize("backend",["native","dense","reference"])
 @torch.no_grad()
 def test_factory_cow(backend,monkeypatch):
-    monkeypatch.setenv("NANOSERVE_KV_CACHE_DTYPE",MODE)
-    monkeypatch.setenv("NANOSERVE_MIXED_KV_DECODE",backend)
+    monkeypatch.setenv("ISOCLINE_INFER_KV_CACHE_DTYPE",MODE)
+    monkeypatch.setenv("ISOCLINE_INFER_MIXED_KV_DECODE",backend)
     c=create_paged_cache(cfg(2),8,16)
     assert type(c) is (MixedKVReferenceCache if backend=="reference" else NativeMixedKVCache)
     assert c.bytes_per_token==2*2*128
@@ -120,7 +120,7 @@ def test_factory_cow(backend,monkeypatch):
     assert c.allocator.num_free==8
 
 def test_default_preserved(monkeypatch):
-    from nanoserve.memory.paged_cache import PagedKVCache
-    monkeypatch.delenv("NANOSERVE_KV_CACHE_DTYPE",raising=False)
+    from isocline_infer.memory.paged_cache import PagedKVCache
+    monkeypatch.delenv("ISOCLINE_INFER_KV_CACHE_DTYPE",raising=False)
     c=create_paged_cache(cfg(),2,16,"cpu")
     assert type(c) is PagedKVCache

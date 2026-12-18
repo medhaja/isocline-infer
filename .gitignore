@@ -1,5 +1,5 @@
 .venv
-models
+/models/
 __pycache__
 # Python
 __pycache__/
@@ -40,3 +40,8 @@ dist/
 .json
 kt_videos/
 *.vsix
+/isocline_infer_trace.json
+
+# Preserve committed validation evidence.
+!docs/isocline_infer_v1/evidence/*.csv
+!docs/isocline_infer_v2/evidence/*.csv

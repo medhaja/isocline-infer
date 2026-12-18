@@ -2,12 +2,12 @@
 import pytest
 import torch
 
-from nanoserve.models.attention import (
+from isocline_infer.models.attention import (
     repeat_kv,
     scaled_dot_product_attention
 )
 
-from nanoserve.models.paged_attention import (
+from isocline_infer.models.paged_attention import (
     grouped_attention
 )
 

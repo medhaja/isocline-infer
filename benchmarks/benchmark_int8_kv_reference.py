@@ -4,8 +4,8 @@ import json
 import math
 import torch
 from benchmarks.benchmark_int4_gemm_splitk import measure
-from nanoserve.memory.int8_kv_layout import Int8KVLayout
-from nanoserve.memory.int8_kv_reference import Int8PagedKVStorage,paged_slots,reference_gqa_decode
+from isocline_infer.memory.int8_kv_layout import Int8KVLayout
+from isocline_infer.memory.int8_kv_reference import Int8PagedKVStorage,paged_slots,reference_gqa_decode
 
 def emit(**r):print(json.dumps(r,allow_nan=False),flush=True)
 

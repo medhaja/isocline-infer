@@ -1,4 +1,6 @@
-# NanoServe: INT4 scale calibration reference experiment
+# Isocline Infer: INT4 scale calibration reference experiment
+
+> Historical milestone notes. The current repository already includes these changes. Do not reapply the old patch-installation commands; original hash-bound installers are archived under `history/v2_pre_rebrand/patches/`.
 
 Additive patch; requires prior INT4 reference and mixed-precision reference patches.
 No loader/server defaults or existing files are modified. This is a practical
@@ -8,12 +10,12 @@ clipping ratios and one least-squares refinement per ratio; the original max-abs
 scale is included so the selected per-group proxy objective cannot worsen in exact
 arithmetic. An objective improvement need not translate to better downstream logits.
 
-From NanoServe root, stop the running GPU server, extract, then:
+From Isocline Infer root, stop the running GPU server, extract, then:
 ```powershell
-conda activate nanoserve
+# Activate your existing Python/CUDA development environment first.
 .\setup_cuda_env.ps1
-$env:NANOSERVE_WEIGHT_QUANTIZATION = "fp16"
-$env:NANOSERVE_INT8_BACKEND = "reference"
+$env:ISOCLINE_INFER_WEIGHT_QUANTIZATION = "fp16"
+$env:ISOCLINE_INFER_INT8_BACKEND = "reference"
 python -m pytest tests/test_int4_calibration.py -v
 cmd.exe /d /c "python -u -m benchmarks.check_calibrated_int4 --group-size 64 2>&1" | Tee-Object -FilePath int4_calibrated_model.log
 ```

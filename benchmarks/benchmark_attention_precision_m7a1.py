@@ -23,11 +23,11 @@ def tstats(t):
 
 def trace_direct(model,ids,mode,reference=False):
     """Hook only normal eager forward. No hooks or device checks in graphs."""
-    import nanoserve.models.attention as attention
-    from nanoserve.models.int4_native_model import NativeInt4Linear
-    from nanoserve.models.int4_quantization import Int4Linear
+    import isocline_infer.models.attention as attention
+    from isocline_infer.models.int4_native_model import NativeInt4Linear
+    from isocline_infer.models.int4_quantization import Int4Linear
     from contextlib import nullcontext
-    os.environ["NANOSERVE_ATTENTION_PRECISION"]=mode
+    os.environ["ISOCLINE_INFER_ATTENTION_PRECISION"]=mode
     first=[];attn_failure=[];handles=[]
     def hook(name):
         def check(mod,inputs,out):
@@ -74,7 +74,7 @@ def compare(a,b):
 
 
 def packed_run(ex,prompts,tok,max_new=8):
-    from nanoserve.engine.batch import BatchItem
+    from isocline_infer.engine.batch import BatchItem
     states=[ex.create_request(f"r{i}") for i in range(len(prompts))]
     generated=[[] for _ in prompts]
     started=time.perf_counter()
@@ -115,19 +115,19 @@ def main():
     p.add_argument("--model",default="models/qwen-1.5b")
     p.add_argument("--output",default="v2_m7a1_summary.json")
     a=p.parse_args()
-    os.environ.update(NANOSERVE_INT4_BACKEND="adaptive",NANOSERVE_INT4_GROUP_SIZE="64",
-                      NANOSERVE_INT4_LOAD_ROWS="512",NANOSERVE_KV_CACHE_DTYPE="fp16",
-                      NANOSERVE_PREFILL_ATTENTION="reference",NANOSERVE_BATCHED_GRAPH="0",
-                      NANOSERVE_PADDED_GRAPH="1",NANOSERVE_GRAPH_GREEDY="1",
-                      NANOSERVE_REUSE_GRAPH_METADATA="1",NANOSERVE_MAX_DECODE_GRAPHS="6",
-                      NANOSERVE_VECTORIZED_DECODE="1",NANOSERVE_NATIVE_PAGED_ATTENTION="0",
-                      NANOSERVE_NATIVE_RMSNORM="0",NANOSERVE_FUSED_RESIDUAL_RMSNORM="0",
-                      NANOSERVE_FUSED_SWIGLU="0",NANOSERVE_ATTENTION_PRECISION="legacy")
+    os.environ.update(ISOCLINE_INFER_INT4_BACKEND="adaptive",ISOCLINE_INFER_INT4_GROUP_SIZE="64",
+                      ISOCLINE_INFER_INT4_LOAD_ROWS="512",ISOCLINE_INFER_KV_CACHE_DTYPE="fp16",
+                      ISOCLINE_INFER_PREFILL_ATTENTION="reference",ISOCLINE_INFER_BATCHED_GRAPH="0",
+                      ISOCLINE_INFER_PADDED_GRAPH="1",ISOCLINE_INFER_GRAPH_GREEDY="1",
+                      ISOCLINE_INFER_REUSE_GRAPH_METADATA="1",ISOCLINE_INFER_MAX_DECODE_GRAPHS="6",
+                      ISOCLINE_INFER_VECTORIZED_DECODE="1",ISOCLINE_INFER_NATIVE_PAGED_ATTENTION="0",
+                      ISOCLINE_INFER_NATIVE_RMSNORM="0",ISOCLINE_INFER_FUSED_RESIDUAL_RMSNORM="0",
+                      ISOCLINE_INFER_FUSED_SWIGLU="0",ISOCLINE_INFER_ATTENTION_PRECISION="legacy")
     if not torch.cuda.is_available():raise RuntimeError("CUDA required")
     torch.backends.cuda.matmul.allow_tf32=False
-    from nanoserve.models.weight_loader import load_model
-    from nanoserve.models.tokenizer import Tokenizer
-    from nanoserve.engine.batch_executor import BatchedModelExecutor
+    from isocline_infer.models.weight_loader import load_model
+    from isocline_infer.models.tokenizer import Tokenizer
+    from isocline_infer.engine.batch_executor import BatchedModelExecutor
     model=load_model(a.model,weight_quantization="int4_stream")
     tok=Tokenizer(a.model)
     prompts=["What is the capital of Karnataka?","Explain continuous batching in one sentence."]
@@ -144,7 +144,7 @@ def main():
     direct_pass=all(r["passed"] for r in comparisons if r["mode"]=="fp32")
     results=[]
     if direct_pass:
-        os.environ["NANOSERVE_ATTENTION_PRECISION"]="fp32"
+        os.environ["ISOCLINE_INFER_ATTENTION_PRECISION"]="fp32"
         short=[list(tok.encode_chat([{"role":"user","content":s}])) for s in [
             "Explain why the sky appears blue in two sentences.",
             "Write a Python function that returns a factorial.",
@@ -157,7 +157,7 @@ def main():
         cases={"short_b1":short[:1],"short_b4":short,"long_b1":[long]}
         eager={}
         for graph in (False,True):
-            os.environ["NANOSERVE_BATCHED_GRAPH"]="1" if graph else "0"
+            os.environ["ISOCLINE_INFER_BATCHED_GRAPH"]="1" if graph else "0"
             ex=BatchedModelExecutor(model,num_blocks=128,block_size=16)
             for name,ps in cases.items():
                 c0=ex.decode_graphs.captures if graph else 0

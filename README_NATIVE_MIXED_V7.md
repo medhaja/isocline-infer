@@ -1,9 +1,11 @@
-# NanoServe V7 — native performance-aware mixed precision experiments
+# Isocline Infer V7 — native performance-aware mixed precision experiments
+
+> Historical milestone notes. The current repository already includes these changes. Do not reapply the old patch-installation commands; original hash-bound installers are archived under `history/v2_pre_rebrand/patches/`.
 
 Prerequisites: V5 loader, INT8 adaptive patch, reference mixed quantizer,
 V6 serving runner, and native INT4 profile JSON group 64. No changes to
 existing kernels, quantization layouts, or graph/scheduler implementation.
-Installer adds the opt-in `NANOSERVE_WEIGHT_QUANTIZATION=mixed` loader route.
+Installer adds the opt-in `ISOCLINE_INFER_WEIGHT_QUANTIZATION=mixed` loader route.
 Existing FP16/INT8/INT4 paths remain unchanged. Mixed presets:
 
 - down8: all INT4 except MLP down INT8 (144 INT4, 24 INT8).
@@ -20,7 +22,7 @@ forwards were native. Native INT4 retains V5 fallback. Mixed activation
 preloads extensions at startup and wraps reference-packed tensors without
 requantization or persistent floating copies.
 
-Run from NanoServe root (stop existing server first):
+Run from Isocline Infer root (stop existing server first):
 ```powershell
 python .\apply_native_mixed_v7.py --check
 python .\apply_native_mixed_v7.py

@@ -5,12 +5,12 @@ import pytest
 import torch
 from safetensors.torch import save_file
 
-from nanoserve.config import ModelConfig
-from nanoserve.memory.large_model_budget import plan_fp16_blocks, MiB
-from nanoserve.models.qwen import QwenForCausalLM
-from nanoserve.models.int4_quantization import Int4Linear
-from nanoserve.models.streaming_int4_loader import load_streaming_int4
-from nanoserve.models.weight_loader import load_model
+from isocline_infer.config import ModelConfig
+from isocline_infer.memory.large_model_budget import plan_fp16_blocks, MiB
+from isocline_infer.models.qwen import QwenForCausalLM
+from isocline_infer.models.int4_quantization import Int4Linear
+from isocline_infer.models.streaming_int4_loader import load_streaming_int4
+from isocline_infer.models.weight_loader import load_model
 
 
 def fixture_model(path,*,tied=True,explicit_head=False,bf16=False,shards=2):
@@ -36,9 +36,9 @@ def fixture_model(path,*,tied=True,explicit_head=False,bf16=False,shards=2):
 ])
 def test_exact_legacy_checkpoint(tmp_path,monkeypatch,tied,explicit_head,bf16,rows):
     cfg,_=fixture_model(tmp_path,tied=tied,explicit_head=explicit_head,bf16=bf16)
-    monkeypatch.setenv("NANOSERVE_INT4_BACKEND","reference")
-    monkeypatch.setenv("NANOSERVE_INT4_GROUP_SIZE","64")
-    monkeypatch.setenv("NANOSERVE_INT4_LOAD_ROWS",str(rows))
+    monkeypatch.setenv("ISOCLINE_INFER_INT4_BACKEND","reference")
+    monkeypatch.setenv("ISOCLINE_INFER_INT4_GROUP_SIZE","64")
+    monkeypatch.setenv("ISOCLINE_INFER_INT4_LOAD_ROWS",str(rows))
     # Exercise public integrated route, not just helper.
     new=load_model(tmp_path,device="cpu",weight_quantization="int4_stream")
     old=load_model(tmp_path,device="cpu",weight_quantization="int4")
@@ -83,16 +83,16 @@ def test_budget_geometry():
 @pytest.mark.skipif(not torch.cuda.is_available(),reason="CUDA required")
 @torch.inference_mode()
 def test_gpu_stream_legacy_paged(tmp_path,monkeypatch):
-    from nanoserve.engine.batch import BatchItem
-    from nanoserve.engine.batch_executor import BatchedModelExecutor
+    from isocline_infer.engine.batch import BatchItem
+    from isocline_infer.engine.batch_executor import BatchedModelExecutor
     fixture_model(tmp_path,tied=True,bf16=True)
-    monkeypatch.setenv("NANOSERVE_INT4_BACKEND","reference")
-    monkeypatch.setenv("NANOSERVE_INT4_GROUP_SIZE","64")
-    monkeypatch.setenv("NANOSERVE_INT4_LOAD_ROWS","31")
-    monkeypatch.setenv("NANOSERVE_KV_CACHE_DTYPE","fp16")
-    monkeypatch.setenv("NANOSERVE_BATCHED_GRAPH","0")
-    monkeypatch.setenv("NANOSERVE_PREFILL_ATTENTION","reference")
-    monkeypatch.setenv("NANOSERVE_VECTORIZED_DECODE","1")
+    monkeypatch.setenv("ISOCLINE_INFER_INT4_BACKEND","reference")
+    monkeypatch.setenv("ISOCLINE_INFER_INT4_GROUP_SIZE","64")
+    monkeypatch.setenv("ISOCLINE_INFER_INT4_LOAD_ROWS","31")
+    monkeypatch.setenv("ISOCLINE_INFER_KV_CACHE_DTYPE","fp16")
+    monkeypatch.setenv("ISOCLINE_INFER_BATCHED_GRAPH","0")
+    monkeypatch.setenv("ISOCLINE_INFER_PREFILL_ATTENTION","reference")
+    monkeypatch.setenv("ISOCLINE_INFER_VECTORIZED_DECODE","1")
     def run(mode):
         model=load_model(tmp_path,weight_quantization=mode)
         ex=BatchedModelExecutor(model,num_blocks=32,block_size=16)

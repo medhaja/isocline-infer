@@ -2,14 +2,14 @@ import pytest
 import torch
 from types import SimpleNamespace
 
-from nanoserve.config import ModelConfig
-from nanoserve.engine.batch import BatchItem
-from nanoserve.engine.batch_executor import BatchedModelExecutor
-from nanoserve.engine.batched_graph import BatchedDecodeGraphs
-from nanoserve.engine.request import InferenceRequest
-from nanoserve.engine.scheduler import ContinuousBatchingScheduler
-from nanoserve.engine.scheduler_config import SchedulerConfig
-from nanoserve.models.qwen import QwenForCausalLM
+from isocline_infer.config import ModelConfig
+from isocline_infer.engine.batch import BatchItem
+from isocline_infer.engine.batch_executor import BatchedModelExecutor
+from isocline_infer.engine.batched_graph import BatchedDecodeGraphs
+from isocline_infer.engine.request import InferenceRequest
+from isocline_infer.engine.scheduler import ContinuousBatchingScheduler
+from isocline_infer.engine.scheduler_config import SchedulerConfig
+from isocline_infer.models.qwen import QwenForCausalLM
 
 
 def test_greedy_graph_forward_contract_cpu():
@@ -31,7 +31,7 @@ def test_graph_greedy_replay_and_logits_api(monkeypatch):
     for key, value in {'BATCHED_GRAPH':'1', 'PADDED_GRAPH':'1',
                        'VECTORIZED_DECODE':'1', 'MAX_DECODE_GRAPHS':'16',
                        'MAX_CONTEXT_PADDING_RATIO':'4', 'REUSE_GRAPH_METADATA':'0'}.items():
-        monkeypatch.setenv('NANOSERVE_' + key, value)
+        monkeypatch.setenv('ISOCLINE_INFER_' + key, value)
     torch.manual_seed(42)
     config = ModelConfig(vocab_size=256, hidden_size=64, intermediate_size=128,
                          num_hidden_layers=2, num_attention_heads=4,
@@ -73,16 +73,16 @@ def test_graph_greedy_replay_and_logits_api(monkeypatch):
 @pytest.mark.skipif(not torch.cuda.is_available(), reason='CUDA required')
 @torch.inference_mode()
 def test_scheduler_greedy_parity(monkeypatch):
-    monkeypatch.setenv('NANOSERVE_BATCHED_GRAPH','1')
-    monkeypatch.setenv('NANOSERVE_PADDED_GRAPH','1')
-    monkeypatch.setenv('NANOSERVE_MAX_DECODE_GRAPHS','16')
+    monkeypatch.setenv('ISOCLINE_INFER_BATCHED_GRAPH','1')
+    monkeypatch.setenv('ISOCLINE_INFER_PADDED_GRAPH','1')
+    monkeypatch.setenv('ISOCLINE_INFER_MAX_DECODE_GRAPHS','16')
     torch.manual_seed(42)
     model = QwenForCausalLM(ModelConfig(vocab_size=256, hidden_size=64,
         intermediate_size=128, num_hidden_layers=2, num_attention_heads=4,
         num_key_value_heads=2, max_position_embeddings=512)).cuda().eval()
     outputs = []
     for mode in ('0','1'):
-        monkeypatch.setenv('NANOSERVE_GRAPH_GREEDY',mode)
+        monkeypatch.setenv('ISOCLINE_INFER_GRAPH_GREEDY',mode)
         ex = BatchedModelExecutor(model,num_blocks=128,block_size=4)
         scheduler = ContinuousBatchingScheduler(ex,SimpleNamespace(stop_token_ids=set()),
             SchedulerConfig(max_running_requests=4,max_batched_tokens=16,

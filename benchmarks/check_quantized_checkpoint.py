@@ -10,15 +10,15 @@ import torch
 
 from benchmarks.check_gptq_int4 import CALIBRATION,HOLDOUT
 from benchmarks.check_native_mixed_model import forward,parity
-from nanoserve.models.int4_calibration import collect_input_moments,convert_calibrated_model,projections
-from nanoserve.models.int4_gptq import collect_group_hessians,convert_gptq_model
-from nanoserve.models.int4_quantization import quantize_model_int4
-from nanoserve.models.mixed_quantization import quantize_mixed_model
-from nanoserve.models.quantized_checkpoint import (
+from isocline_infer.models.int4_calibration import collect_input_moments,convert_calibrated_model,projections
+from isocline_infer.models.int4_gptq import collect_group_hessians,convert_gptq_model
+from isocline_infer.models.int4_quantization import quantize_model_int4
+from isocline_infer.models.mixed_quantization import quantize_mixed_model
+from isocline_infer.models.quantized_checkpoint import (
     MODES, WEIGHTS, checkpoint_policy, save_quantized_checkpoint,
 )
-from nanoserve.models.weight_loader import load_model
-from nanoserve.models.tokenizer import Tokenizer
+from isocline_infer.models.weight_loader import load_model
+from isocline_infer.models.tokenizer import Tokenizer
 
 
 def emit(**obj):
@@ -44,8 +44,8 @@ def same_state(a,b):
 
 
 def load_timed(path, backend):
-    os.environ["NANOSERVE_INT4_BACKEND"]=backend
-    os.environ["NANOSERVE_INT8_BACKEND"]=backend
+    os.environ["ISOCLINE_INFER_INT4_BACKEND"]=backend
+    os.environ["ISOCLINE_INFER_INT8_BACKEND"]=backend
     cleanup()
     base=torch.cuda.memory_allocated()
     torch.cuda.reset_peak_memory_stats()
@@ -79,8 +79,8 @@ def run(args):
         del fp
         cleanup()
     for mode in args.modes:
-        os.environ["NANOSERVE_INT4_BACKEND"]="reference"
-        os.environ["NANOSERVE_INT8_BACKEND"]="reference"
+        os.environ["ISOCLINE_INFER_INT4_BACKEND"]="reference"
+        os.environ["ISOCLINE_INFER_INT8_BACKEND"]="reference"
         model=load_model(source,device="cuda",dtype=torch.float16,weight_quantization="fp16")
         t=time.perf_counter()
         meta=None
@@ -143,7 +143,7 @@ def run(args):
 def main():
     p=argparse.ArgumentParser()
     p.add_argument("--model-path",default=None)
-    p.add_argument("--output-root",default="checkpoints/nanoserve_v9")
+    p.add_argument("--output-root",default="checkpoints/isocline_infer_v9")
     p.add_argument("--modes",nargs="+",choices=MODES,
                    default=["activation_weighted","gptq_block","quality550"])
     p.add_argument("--profile",default="int4_dispatch_sm86_g64.json")
@@ -152,16 +152,16 @@ def main():
     if len(set(a.modes))!=len(a.modes):
         p.error("Duplicate modes")
     if a.model_path is None:
-        from nanoserve.server.config import ServerConfig
+        from isocline_infer.server.config import ServerConfig
         a.model_path=ServerConfig().model_path
     if not torch.cuda.is_available():
         raise RuntimeError("CUDA required")
-    for flag in ("NANOSERVE_NATIVE_RMSNORM","NANOSERVE_FUSED_RESIDUAL_RMSNORM",
-                 "NANOSERVE_FUSED_SWIGLU","NANOSERVE_NATIVE_PAGED_ATTENTION"):
+    for flag in ("ISOCLINE_INFER_NATIVE_RMSNORM","ISOCLINE_INFER_FUSED_RESIDUAL_RMSNORM",
+                 "ISOCLINE_INFER_FUSED_SWIGLU","ISOCLINE_INFER_NATIVE_PAGED_ATTENTION"):
         os.environ[flag]="0"
-    os.environ.pop("NANOSERVE_QUANTIZED_CHECKPOINT",None)
-    os.environ["NANOSERVE_INT4_DISPATCH_PROFILE"]=a.profile
-    os.environ["NANOSERVE_INT4_GROUP_SIZE"]="64"
+    os.environ.pop("ISOCLINE_INFER_QUANTIZED_CHECKPOINT",None)
+    os.environ["ISOCLINE_INFER_INT4_DISPATCH_PROFILE"]=a.profile
+    os.environ["ISOCLINE_INFER_INT4_GROUP_SIZE"]="64"
     torch.set_float32_matmul_precision("highest")
     torch.backends.cuda.matmul.allow_tf32=False
     run(a)

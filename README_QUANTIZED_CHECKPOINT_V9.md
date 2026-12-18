@@ -1,6 +1,8 @@
-# NanoServe V9 — packed checkpoint export and direct loading
+# Isocline Infer V9 — packed checkpoint export and direct loading
 
-This adds a NanoServe-specific packed Safetensors checkpoint format, not a
+> Historical milestone notes. The current repository already includes these changes. Do not reapply the old patch-installation commands; original hash-bound installers are archived under `history/v2_pre_rebrand/patches/`.
+
+This adds a Isocline Infer-specific packed Safetensors checkpoint format, not a
 standard GPTQ/AWQ/Hugging Face checkpoint. V8's GPTQ algorithm is the same
 block-diagonal experiment already validated. No kernels, scheduler, KV cache,
 CUDA Graph runtime, or existing fp16/int8/int4/mixed loader paths are changed.
@@ -13,7 +15,7 @@ Stop any running server during export/validation.
 
 ## Install and validate
 
-From NanoServe root:
+From Isocline Infer root:
     python .\apply_quantized_checkpoint_v9.py --check
     python .\apply_quantized_checkpoint_v9.py
     python -m pytest tests/test_quantized_checkpoint.py -v
@@ -27,15 +29,15 @@ alias, standalone tokenizer equivalence, and full model logits on V8's
 20 holdout prompts. Reports export/conversion/reload times and GPU allocation.
 
 Default output directories:
-    checkpoints/nanoserve_v9/activation_weighted
-    checkpoints/nanoserve_v9/gptq_block
-    checkpoints/nanoserve_v9/quality550
+    checkpoints/isocline_infer_v9/activation_weighted
+    checkpoints/isocline_infer_v9/gptq_block
+    checkpoints/isocline_infer_v9/quality550
 Optional:
     python -u -m benchmarks.check_quantized_checkpoint --modes maxabs_int4
     python -u -m benchmarks.check_quantized_checkpoint --output-root checkpoints/another_run
 
-Each directory includes nanoserve.safetensors (packed projections, FP16
-embedding/head/norm/bias, FP32 scales), nanoserve_checkpoint.json (format,
+Each directory includes isocline_infer.safetensors (packed projections, FP16
+embedding/head/norm/bias, FP32 scales), isocline_infer_checkpoint.json (format,
 policy, dimensions, assets and weight SHA-256, calibration metadata) and
 copied config/tokenizer assets. Tied LM head is persisted only once and
 reconstructed as a shared Parameter. No original FP projection weights,
@@ -49,21 +51,21 @@ the original source model. Default group size 64 and FP16 only.
 
 The server still uses its configured model_path for tokenizer/config. An
 opt-in loader route reads packed checkpoint tensors directly from the
-directory in NANOSERVE_QUANTIZED_CHECKPOINT, and validates the original
+directory in ISOCLINE_INFER_QUANTIZED_CHECKPOINT, and validates the original
 model assets match. Original FP weight files are not opened. For standalone
 programmatic use, pass the exported directory as model_path and omit the
-NANOSERVE_QUANTIZED_CHECKPOINT override.
+ISOCLINE_INFER_QUANTIZED_CHECKPOINT override.
 
-    $env:NANOSERVE_WEIGHT_QUANTIZATION = "checkpoint"
-    $env:NANOSERVE_QUANTIZED_CHECKPOINT = (Resolve-Path "checkpoints/nanoserve_v9/gptq_block").Path
-    $env:NANOSERVE_INT4_BACKEND = "adaptive"
-    $env:NANOSERVE_INT8_BACKEND = "adaptive"
-    $env:NANOSERVE_INT4_DISPATCH_PROFILE = "int4_dispatch_sm86_g64.json"
+    $env:ISOCLINE_INFER_WEIGHT_QUANTIZATION = "checkpoint"
+    $env:ISOCLINE_INFER_QUANTIZED_CHECKPOINT = (Resolve-Path "checkpoints/isocline_infer_v9/gptq_block").Path
+    $env:ISOCLINE_INFER_INT4_BACKEND = "adaptive"
+    $env:ISOCLINE_INFER_INT8_BACKEND = "adaptive"
+    $env:ISOCLINE_INFER_INT4_DISPATCH_PROFILE = "int4_dispatch_sm86_g64.json"
     python -u run_server.py --threads 4 --loop selector
 
 To return to normal original loader:
-    Remove-Item Env:NANOSERVE_QUANTIZED_CHECKPOINT -ErrorAction SilentlyContinue
-    $env:NANOSERVE_WEIGHT_QUANTIZATION = "fp16"
+    Remove-Item Env:ISOCLINE_INFER_QUANTIZED_CHECKPOINT -ErrorAction SilentlyContinue
+    $env:ISOCLINE_INFER_WEIGHT_QUANTIZATION = "fp16"
 
 No live server benchmark is part of this V9 patch; the next iteration will
 run the regression suite and repeat serving comparisons with saved models.

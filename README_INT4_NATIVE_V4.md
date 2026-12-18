@@ -1,4 +1,6 @@
-# NanoServe INT4 Native V4 — experimental adaptive dispatcher
+# Isocline Infer INT4 Native V4 — experimental adaptive dispatcher
+
+> Historical milestone notes. The current repository already includes these changes. Do not reapply the old patch-installation commands; original hash-bound installers are archived under `history/v2_pre_rebrand/patches/`.
 
 Target: RTX 3060 Laptop GPU (SM86), Windows, Python 3.12, PyTorch 2.15+cu132.
 Prerequisites: existing INT4 reference/calibration and native V1/V2/V3 patches.
@@ -7,16 +9,16 @@ wired into the model, engine, or existing INT4 backend environment variables.
 
 ## 1. Validate V3 first
 
-From your NanoServe repo root, stop the serving process, then:
+From your Isocline Infer repo root, stop the serving process, then:
 
 ```powershell
-conda activate nanoserve
+# Activate your existing Python/CUDA development environment first.
 .\setup_cuda_env.ps1
 $env:TORCH_CUDA_ARCH_LIST = "8.6"
 $env:MAX_JOBS = "2"
-$env:NANOSERVE_WEIGHT_QUANTIZATION = "fp16"
-$env:NANOSERVE_INT8_BACKEND = "reference"
-python -m nanoserve.kernels.int4_gemm_splitk
+$env:ISOCLINE_INFER_WEIGHT_QUANTIZATION = "fp16"
+$env:ISOCLINE_INFER_INT8_BACKEND = "reference"
+python -m isocline_infer.kernels.int4_gemm_splitk
 cmd.exe /d /c "python -m pytest tests/test_int4_gemm_splitk.py -v 2>&1" | Tee-Object -FilePath int4_native_v3_tests.log
 cmd.exe /d /c "python -u -m benchmarks.benchmark_int4_gemm_splitk --group-size 64 2>&1" | Tee-Object -FilePath int4_native_v3_benchmark.log
 ```

@@ -1,4 +1,6 @@
-# NanoServe V2-M3B: native INT8 KV cache
+# Isocline Infer V2-M3B: native INT8 KV cache
+
+> Historical milestone notes. The current repository already includes these changes. Do not reapply the old patch-installation commands; original hash-bound installers are archived under `history/v2_pre_rebrand/patches/`.
 
 M3A passed 24 tests and 6 subtests. Measured 192.375 MiB versus
 102.199 MiB including 32 scratch slots (46.875% saving). The dense
@@ -13,7 +15,7 @@ reference was slower than FP16; this patch adds a fused data plane.
   softmax and FP32 partition statistics, no dense dequantized K/V materialization.
   Context <=64 uses one kernel; larger contexts merge 64-token partitions.
   Q is strided FP16, head dimension 64; GQA supported; all-masked rows yield zero.
-- Opt-in cache via NANOSERVE_KV_CACHE_DTYPE=int8. Existing FP16 path is default.
+- Opt-in cache via ISOCLINE_INFER_KV_CACHE_DTYPE=int8. Existing FP16 path is default.
   All existing allocation/refcount/state logic remains inherited. Prefill and
   mixed/unsupported vectorized shapes continue to use gather/dequantize reference.
   Prefix COW copies both scale buffers with the valid K/V prefix, no requantization.
@@ -24,18 +26,18 @@ reference was slower than FP16; this patch adds a fused data plane.
 Requires the previous M3A patch and the exact supplied current source snapshot.
 The installer checks normalized SHA256 and exact source anchors on all three
 files before edits, writes backups, and is idempotent. Source files changed:
-nanoserve/engine/paged_executor.py, nanoserve/memory/prefix_cache.py,
-nanoserve/models/native_decode.py. It refuses changed versions. No previous
+isocline_infer/engine/paged_executor.py, isocline_infer/memory/prefix_cache.py,
+isocline_infer/models/native_decode.py. It refuses changed versions. No previous
 CUDA kernels or model assets overwritten.
 
-Run in the NanoServe repo:
+Run in the Isocline Infer repo:
     .\setup_cuda_env.ps1
     $env:TORCH_CUDA_ARCH_LIST = "8.6"
     $env:MAX_JOBS = "2"
-    Remove-Item Env:NANOSERVE_KV_CACHE_DTYPE -ErrorAction SilentlyContinue
-    Remove-Item Env:NANOSERVE_INT4_TILED_PROFILE -ErrorAction SilentlyContinue
+    Remove-Item Env:ISOCLINE_INFER_KV_CACHE_DTYPE -ErrorAction SilentlyContinue
+    Remove-Item Env:ISOCLINE_INFER_INT4_TILED_PROFILE -ErrorAction SilentlyContinue
     python apply_int8_kv_m3b.py
-    python -m nanoserve.kernels.int8_kv_native
+    python -m isocline_infer.kernels.int8_kv_native
     python -m pytest tests/test_int8_kv_layout_m3.py tests/test_int8_kv_reference_m3.py tests/test_int8_kv_native_m3b.py tests/test_int8_kv_integration_m3b.py -v
     python -u -m benchmarks.benchmark_int8_kv_native_m3b
     python -u -m benchmarks.benchmark_int8_kv_model_quality_m3b
@@ -56,7 +58,7 @@ native decode; speedup combines both differences. Optional --include-fp16-native
 adds the native FP16 comparison. It validates pool size, startup route, request
 accounting and idle invariants; startup marker does not count kernel calls.
 Use another --output-dir if rerunning. For manual opt-in:
-    $env:NANOSERVE_KV_CACHE_DTYPE = "int8"
+    $env:ISOCLINE_INFER_KV_CACHE_DTYPE = "int8"
 Unset it to restore the default FP16 cache. No capacity increase is automatically
 made; 1024 blocks are retained for fair comparison.
 

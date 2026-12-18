@@ -6,34 +6,34 @@ from pathlib import Path
 import shutil
 import tempfile
 
-TARGET = Path("nanoserve/models/weight_loader.py")
-MARKER = "# NANOSERVE_INT4_NATIVE_V5"
+TARGET = Path("isocline_infer/models/weight_loader.py")
+MARKER = "# ISOCLINE_INFER_INT4_NATIVE_V5"
 EDITS = [
     (
         "    model_path = Path(model_path)\n",
-        """    # NANOSERVE_INT4_NATIVE_V5
+        """    # ISOCLINE_INFER_INT4_NATIVE_V5
     int4_dispatch = None
     if weight_quantization == "int4":
-        from nanoserve.models.int4_native_model import prepare_int4_backend
+        from isocline_infer.models.int4_native_model import prepare_int4_backend
 
-        group_size = int(os.environ.get("NANOSERVE_INT4_GROUP_SIZE", "128"))
+        group_size = int(os.environ.get("ISOCLINE_INFER_INT4_GROUP_SIZE", "128"))
         int4_dispatch = prepare_int4_backend(device, dtype, group_size)
 
     model_path = Path(model_path)
 """
     ),
     (
-        '        group_size = int(os.environ.get("NANOSERVE_INT4_GROUP_SIZE", "128"))\n        report = quantize_model_int4(model, group_size)\n',
+        '        group_size = int(os.environ.get("ISOCLINE_INFER_INT4_GROUP_SIZE", "128"))\n        report = quantize_model_int4(model, group_size)\n',
         """        report = quantize_model_int4(model, group_size)
         if int4_dispatch is not None:
-            from nanoserve.models.int4_native_model import enable_native_model_int4
+            from isocline_infer.models.int4_native_model import enable_native_model_int4
 
             native_count = enable_native_model_int4(model, int4_dispatch)
             if native_count != report.layers:
                 raise RuntimeError("Not every quantized INT4 projection received the native backend")
-            print(f"[NanoServe] INT4 backend: adaptive; native modules: {native_count}/{report.layers}", flush=True)
+            print(f"[Isocline Infer] INT4 backend: adaptive; native modules: {native_count}/{report.layers}", flush=True)
         else:
-            print("[NanoServe] INT4 backend: reference", flush=True)
+            print("[Isocline Infer] INT4 backend: reference", flush=True)
 """
     ),
     (
@@ -48,7 +48,7 @@ def transform(source):
         if all(new in source for _,new in EDITS):
             return source
         raise RuntimeError("V5 marker found with differing source; no changes made")
-    if "# NANOSERVE_INT4_REFERENCE_V1" not in source:
+    if "# ISOCLINE_INFER_INT4_REFERENCE_V1" not in source:
         raise RuntimeError("Existing INT4 reference loader patch required")
     for old,new in EDITS:
         if source.count(old)!=1:

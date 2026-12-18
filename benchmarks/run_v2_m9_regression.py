@@ -1,4 +1,4 @@
-"""Run the entire NanoServe test directory with default feature flags."""
+"""Run the entire Isocline Infer test directory with default feature flags."""
 import argparse
 import json
 import os
@@ -34,7 +34,7 @@ def main():
     if junit.exists():
         # A failed test run must not accidentally parse a previous report.
         junit.unlink()
-    env={k:v for k,v in os.environ.items() if not k.startswith("NANOSERVE_")}
+    env={k:v for k,v in os.environ.items() if not k.startswith("ISOCLINE_INFER_")}
     env.pop("CUDA_LAUNCH_BLOCKING",None)
     env.update(PYTHONUTF8="1",PYTHONIOENCODING="utf-8")
     cmd=[sys.executable,"-m","pytest","tests","-q","-ra",f"--junitxml={junit}"]

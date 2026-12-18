@@ -1,15 +1,15 @@
 import pytest
 import torch
 
-from nanoserve.config import ModelConfig
-from nanoserve.memory.int8_paged_cache import create_paged_cache
-from nanoserve.memory.packed_kv_reference import (
+from isocline_infer.config import ModelConfig
+from isocline_infer.memory.int8_paged_cache import create_paged_cache
+from isocline_infer.memory.packed_kv_reference import (
     FORMATS, PackedKVLayout, PackedKVStorage, PackedKVReferenceCache,
     quantize, unpack, dequantize,
 )
-from nanoserve.memory.int8_kv_reference import reference_gqa_decode
-from nanoserve.memory.prefix_cache import PrefixCache
-from nanoserve.models.native_decode import decode_attention
+from isocline_infer.memory.int8_kv_reference import reference_gqa_decode
+from isocline_infer.memory.prefix_cache import PrefixCache
+from isocline_infer.models.native_decode import decode_attention
 
 MODES = list(FORMATS)
 DEVICES = ["cpu"] + (["cuda"] if torch.cuda.is_available() else [])
@@ -115,7 +115,7 @@ def test_decode(mode, width):
 @pytest.mark.parametrize("mode", MODES)
 @torch.no_grad()
 def test_factory_cow(mode, monkeypatch):
-    monkeypatch.setenv("NANOSERVE_KV_CACHE_DTYPE", mode)
+    monkeypatch.setenv("ISOCLINE_INFER_KV_CACHE_DTYPE", mode)
     c = create_paged_cache(ModelConfig(num_hidden_layers=2), 8, 16)
     assert isinstance(c, PackedKVReferenceCache)
     assert c.memory_bytes == 128*c.bytes_per_token
@@ -174,7 +174,7 @@ def test_graph(mode):
         torch.testing.assert_close(out,expected,atol=.001,rtol=.003)
 
 def test_fp16_default_preserved(monkeypatch):
-    from nanoserve.memory.paged_cache import PagedKVCache
-    monkeypatch.delenv("NANOSERVE_KV_CACHE_DTYPE", raising=False)
+    from isocline_infer.memory.paged_cache import PagedKVCache
+    monkeypatch.delenv("ISOCLINE_INFER_KV_CACHE_DTYPE", raising=False)
     c = create_paged_cache(ModelConfig(num_hidden_layers=1), 2, 16, "cpu")
     assert type(c) is PagedKVCache

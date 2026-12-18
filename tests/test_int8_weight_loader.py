@@ -5,8 +5,8 @@ import pytest
 import torch
 from safetensors.torch import save_file
 
-from nanoserve.models.quantization import Int8Linear
-from nanoserve.models import weight_loader
+from isocline_infer.models.quantization import Int8Linear
+from isocline_infer.models import weight_loader
 from torch import nn
 
 class TinyQwen(nn.Module):
@@ -58,9 +58,9 @@ def checkpoint(tmp_path, monkeypatch):
 ])
 def test_loader_modes(checkpoint, monkeypatch, env_mode, explicit, expected):
     if env_mode is None:
-        monkeypatch.delenv("NANOSERVE_WEIGHT_QUANTIZATION", raising=False)
+        monkeypatch.delenv("ISOCLINE_INFER_WEIGHT_QUANTIZATION", raising=False)
     else:
-        monkeypatch.setenv("NANOSERVE_WEIGHT_QUANTIZATION", env_mode)
+        monkeypatch.setenv("ISOCLINE_INFER_WEIGHT_QUANTIZATION", env_mode)
     model = weight_loader.load_model(checkpoint, device="cpu", dtype=torch.float16,
                                      weight_quantization=explicit)
     assert sum(isinstance(m, Int8Linear) for m in model.modules()) == expected
@@ -74,6 +74,6 @@ def test_loader_modes(checkpoint, monkeypatch, env_mode, explicit, expected):
 
 
 def test_invalid_mode_rejected(checkpoint, monkeypatch):
-    monkeypatch.setenv("NANOSERVE_WEIGHT_QUANTIZATION", "int3")
+    monkeypatch.setenv("ISOCLINE_INFER_WEIGHT_QUANTIZATION", "int3")
     with pytest.raises(ValueError, match="Unsupported weight quantization"):
         weight_loader.load_model(checkpoint, device="cpu")

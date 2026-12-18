@@ -7,7 +7,7 @@ from torch.profiler import (
     record_function
 )
 
-from nanoserve.models.weight_loader import load_model
+from isocline_infer.models.weight_loader import load_model
 
 
 model = load_model(
@@ -44,7 +44,7 @@ with torch.inference_mode():
         for _ in range(5):
 
             with record_function(
-                "nanoserve_forward"
+                "isocline_infer_forward"
             ):
 
                 model(
@@ -74,5 +74,5 @@ print(
 )
 
 prof.export_chrome_trace(
-    "nanoserve_trace.json"
+    "isocline_infer_trace.json"
 )

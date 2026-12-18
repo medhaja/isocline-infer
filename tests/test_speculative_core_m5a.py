@@ -1,9 +1,9 @@
 """CPU-only algorithm and real allocator tests, no torch required."""
 import random
 import unittest
-from nanoserve.memory.block_allocator import BlockAllocator
-from nanoserve.memory.sequence import SequenceState
-from nanoserve.engine.speculative import (
+from isocline_infer.memory.block_allocator import BlockAllocator
+from isocline_infer.memory.sequence import SequenceState
+from isocline_infer.engine.speculative import (
     GreedyRequest,SpeculativeGenerator,lookup_draft,select_verified,truncate_committed,
 )
 

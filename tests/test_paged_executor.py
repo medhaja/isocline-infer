@@ -2,13 +2,13 @@
 import pytest
 import torch
 
-from nanoserve.config import ModelConfig
+from isocline_infer.config import ModelConfig
 
-from nanoserve.models.qwen import (
+from isocline_infer.models.qwen import (
     QwenForCausalLM
 )
 
-from nanoserve.engine.paged_executor import (
+from isocline_infer.engine.paged_executor import (
     PagedModelExecutor
 )
 

@@ -1,8 +1,8 @@
 import math
 import pytest
 import torch
-from nanoserve.kernels.native_paged_attention_v2 import load_extension
-from nanoserve.models.paged_attention import vectorized_decode_attention
+from isocline_infer.kernels.native_paged_attention_v2 import load_extension
+from isocline_infer.models.paged_attention import vectorized_decode_attention
 
 pytestmark = pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA required")
 

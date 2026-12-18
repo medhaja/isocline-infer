@@ -5,9 +5,9 @@ import pytest
 import torch
 from torch import nn
 
-from nanoserve.models.int4_native_model import ModelInt4Dispatch,NativeInt4Linear,prepare_int4_backend
-from nanoserve.models.int4_tiled_dispatch import TiledModelInt4Dispatch
-from nanoserve.models.int4_quantization import Int4Linear
+from isocline_infer.models.int4_native_model import ModelInt4Dispatch,NativeInt4Linear,prepare_int4_backend
+from isocline_infer.models.int4_tiled_dispatch import TiledModelInt4Dispatch
+from isocline_infer.models.int4_quantization import Int4Linear
 
 pytestmark=pytest.mark.skipif(not torch.cuda.is_available(),reason="CUDA required")
 PROFILE="int4_dispatch_sm86_g64.json"
@@ -16,17 +16,17 @@ ROUTES=json.loads(OVERLAY.read_text(encoding="utf-8"))["routes"]
 
 @pytest.fixture(scope="module")
 def dispatches():
-    from nanoserve.kernels.int4_dispatch_profile import DispatchProfile
+    from isocline_infer.kernels.int4_dispatch_profile import DispatchProfile
     p=DispatchProfile.load(PROFILE)
     base=ModelInt4Dispatch(p,"cuda")
     tiled=TiledModelInt4Dispatch(p,"cuda",overlay_path=OVERLAY,base_profile_path=PROFILE)
     return base,tiled
 
 def test_startup_opt_in(monkeypatch):
-    monkeypatch.delenv("NANOSERVE_INT4_TILED_PROFILE",raising=False)
+    monkeypatch.delenv("ISOCLINE_INFER_INT4_TILED_PROFILE",raising=False)
     assert type(prepare_int4_backend("cuda",torch.float16,64,backend="adaptive",
                                       profile_path=PROFILE)) is ModelInt4Dispatch
-    monkeypatch.setenv("NANOSERVE_INT4_TILED_PROFILE",str(OVERLAY))
+    monkeypatch.setenv("ISOCLINE_INFER_INT4_TILED_PROFILE",str(OVERLAY))
     assert isinstance(prepare_int4_backend("cuda",torch.float16,64,backend="adaptive",
                                           profile_path=PROFILE),TiledModelInt4Dispatch)
     assert prepare_int4_backend("cpu",torch.float16,64,backend="reference") is None

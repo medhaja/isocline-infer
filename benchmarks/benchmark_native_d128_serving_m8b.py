@@ -1,7 +1,7 @@
 """Exact-token HTTP serving A/B for qualified 1.5B D128 candidate.
 
 This benchmark adds a *local-only* audit endpoint to its child server, not
-to the normal NanoServe app. Both arms run identical FP32 attention policy,
+to the normal Isocline Infer app. Both arms run identical FP32 attention policy,
 FP16 KV and streaming INT4 weights; only the D128 flag differs.
 """
 import argparse
@@ -117,12 +117,12 @@ def geometry(cfg):
 def serve(a):
     import torch
     import uvicorn
-    from nanoserve.config import ModelConfig
-    from nanoserve.server.app import create_app
-    from nanoserve.server.config import ServerConfig
-    from nanoserve.server.worker import InferenceWorker
-    from nanoserve.models.int4_native_model import NativeInt4Linear
-    from nanoserve.models.native_decode import d128_dispatch_calls
+    from isocline_infer.config import ModelConfig
+    from isocline_infer.server.app import create_app
+    from isocline_infer.server.config import ServerConfig
+    from isocline_infer.server.worker import InferenceWorker
+    from isocline_infer.models.int4_native_model import NativeInt4Linear
+    from isocline_infer.models.native_decode import d128_dispatch_calls
     from benchmarks.benchmark_attention_precision_m7a1 import packed_run
     torch.set_num_threads(1)
     torch.set_num_interop_threads(1)
@@ -131,10 +131,10 @@ def serve(a):
     if geometry(cfg)!=(28,1536,12,2,128):
         raise RuntimeError(f"M8B supports only tested Qwen2.5-1.5B model geometry; got {geometry(cfg)}")
     native=a.arm=="native2048"
-    if os.environ.get("NANOSERVE_ATTENTION_PRECISION")!="fp32" or (
-        os.environ.get("NANOSERVE_NATIVE_PAGED_ATTENTION_D128","0")!=str(int(native))):
+    if os.environ.get("ISOCLINE_INFER_ATTENTION_PRECISION")!="fp32" or (
+        os.environ.get("ISOCLINE_INFER_NATIVE_PAGED_ATTENTION_D128","0")!=str(int(native))):
         raise RuntimeError("Benchmark child environment mismatch")
-    if int(os.environ["NANOSERVE_GRAPH_MAX_CONTEXT"])!=(512 if a.arm=="reference512" else 2048):
+    if int(os.environ["ISOCLINE_INFER_GRAPH_MAX_CONTEXT"])!=(512 if a.arm=="reference512" else 2048):
         raise RuntimeError("Wrong graph limit")
 
     class AuditedWorker(InferenceWorker):
@@ -395,12 +395,12 @@ def run_arm(a,arm,folder,selected):
     env=child_env(a.profile,limit,"fp32")
     # Enough bounded slots for the original + held-out 64, 128, 1024 and
     # 2048 graph shapes. Benchmark setting only; not the production default.
-    env.update(NANOSERVE_NATIVE_PAGED_ATTENTION_D128="1" if arm=="native2048" else "0",
-               NANOSERVE_MAX_DECODE_GRAPHS="16")
+    env.update(ISOCLINE_INFER_NATIVE_PAGED_ATTENTION_D128="1" if arm=="native2048" else "0",
+               ISOCLINE_INFER_MAX_DECODE_GRAPHS="16")
     name="qwen2.5-1.5b"
     command=[sys.executable,"-u","-m",MODULE,"--serve","--model",a.model,
              "--arm",arm,"--name",name,"--port",str(a.port),"--preflight",str(preflight)]
-    write(folder/"environment.json",{k:v for k,v in env.items() if k.startswith("NANOSERVE_")})
+    write(folder/"environment.json",{k:v for k,v in env.items() if k.startswith("ISOCLINE_INFER_")})
     start=time.perf_counter()
     with (folder/"server.log").open("w",encoding="utf-8") as log:
         child=subprocess.Popen(command,env=env,stdout=log,stderr=subprocess.STDOUT)

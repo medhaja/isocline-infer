@@ -1,8 +1,8 @@
 import pytest
 
-from nanoserve.models.tokenizer import Tokenizer
+from isocline_infer.models.tokenizer import Tokenizer
 
-from nanoserve.server.streaming import (
+from isocline_infer.server.streaming import (
     IncrementalDetokenizer,
     decode_text,
     sse,

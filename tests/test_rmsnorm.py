@@ -1,5 +1,5 @@
 import torch
-from nanoserve.models.normalization import RMSNorm
+from isocline_infer.models.normalization import RMSNorm
 
 
 def test_rmsnorm():

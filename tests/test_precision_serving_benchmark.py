@@ -21,12 +21,12 @@ def example():
 class TestServingComparison(unittest.TestCase):
     def test_modes(self):
         for m in ("fp16","int8","int4"):
-            env=mode_env({"NANOSERVE_WEIGHT_QUANTIZATION":"other","CUDA_LAUNCH_BLOCKING":"1"},m,"p.json")
-            self.assertEqual(env["NANOSERVE_WEIGHT_QUANTIZATION"],m)
-            self.assertEqual(env["NANOSERVE_INT8_BACKEND"],"adaptive" if m=="int8" else "reference")
-            self.assertEqual(env["NANOSERVE_INT4_BACKEND"],"adaptive" if m=="int4" else "reference")
+            env=mode_env({"ISOCLINE_INFER_WEIGHT_QUANTIZATION":"other","CUDA_LAUNCH_BLOCKING":"1"},m,"p.json")
+            self.assertEqual(env["ISOCLINE_INFER_WEIGHT_QUANTIZATION"],m)
+            self.assertEqual(env["ISOCLINE_INFER_INT8_BACKEND"],"adaptive" if m=="int8" else "reference")
+            self.assertEqual(env["ISOCLINE_INFER_INT4_BACKEND"],"adaptive" if m=="int4" else "reference")
             self.assertNotIn("CUDA_LAUNCH_BLOCKING",env)
-            self.assertEqual(env["NANOSERVE_MAX_CONTEXT_PADDING_RATIO"],"3")
+            self.assertEqual(env["ISOCLINE_INFER_MAX_CONTEXT_PADDING_RATIO"],"3")
     def test_good(self):
         x=parse_benchmark(example(),"int4",1)
         self.assertEqual(x["aggregate_tps"],160)

@@ -3,7 +3,7 @@ import random
 
 import pytest
 
-from nanoserve.memory.block_allocator import (
+from isocline_infer.memory.block_allocator import (
     BlockAllocator,
     OutOfBlocksError
 )

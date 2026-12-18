@@ -2,7 +2,7 @@
 import torch
 import torch.nn.functional as F
 
-from nanoserve.models.mlp import SwiGLU, silu
+from isocline_infer.models.mlp import SwiGLU, silu
 
 
 def test_silu():

@@ -2,13 +2,13 @@
 import torch
 import torch.nn.functional as F
 
-from nanoserve.models.weight_loader import load_model
+from isocline_infer.models.weight_loader import load_model
 
-from nanoserve.models.tokenizer import Tokenizer
+from isocline_infer.models.tokenizer import Tokenizer
 
-from nanoserve.engine.executor import ModelExecutor
+from isocline_infer.engine.executor import ModelExecutor
 
-from nanoserve.engine.paged_executor import (
+from isocline_infer.engine.paged_executor import (
     PagedModelExecutor
 )
 

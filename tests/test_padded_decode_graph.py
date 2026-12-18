@@ -1,12 +1,12 @@
 import pytest
 import torch
 
-from nanoserve.config import ModelConfig
-from nanoserve.engine.batch import BatchItem, BatchSegment, PackedBatch
-from nanoserve.engine.batched_graph import graph_key, prepare_padded_batch
-from nanoserve.engine.batch_executor import BatchedModelExecutor
-from nanoserve.memory.paged_cache import PagedKVCache
-from nanoserve.models.qwen import QwenForCausalLM
+from isocline_infer.config import ModelConfig
+from isocline_infer.engine.batch import BatchItem, BatchSegment, PackedBatch
+from isocline_infer.engine.batched_graph import graph_key, prepare_padded_batch
+from isocline_infer.engine.batch_executor import BatchedModelExecutor
+from isocline_infer.memory.paged_cache import PagedKVCache
+from isocline_infer.models.qwen import QwenForCausalLM
 
 
 def tiny_config():
@@ -43,10 +43,10 @@ def test_padded_metadata_and_scratch_cpu():
 @pytest.mark.skipif(not torch.cuda.is_available(), reason='CUDA required')
 @torch.inference_mode()
 def test_padded_replay_and_scratch_isolation(monkeypatch):
-    monkeypatch.setenv('NANOSERVE_BATCHED_GRAPH', '1')
-    monkeypatch.setenv('NANOSERVE_PADDED_GRAPH', '1')
-    monkeypatch.setenv('NANOSERVE_MAX_DECODE_GRAPHS', '16')
-    monkeypatch.setenv('NANOSERVE_VECTORIZED_DECODE', '1')
+    monkeypatch.setenv('ISOCLINE_INFER_BATCHED_GRAPH', '1')
+    monkeypatch.setenv('ISOCLINE_INFER_PADDED_GRAPH', '1')
+    monkeypatch.setenv('ISOCLINE_INFER_MAX_DECODE_GRAPHS', '16')
+    monkeypatch.setenv('ISOCLINE_INFER_VECTORIZED_DECODE', '1')
     torch.manual_seed(42)
     model = QwenForCausalLM(tiny_config()).cuda().eval()
     ex = BatchedModelExecutor(model, num_blocks=128, block_size=4)

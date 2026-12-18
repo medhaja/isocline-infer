@@ -4,8 +4,8 @@ import statistics
 import torch
 import torch.nn.functional as F
 
-from nanoserve.models import normalization
-from nanoserve.models.normalization import RMSNorm
+from isocline_infer.models import normalization
+from isocline_infer.models.normalization import RMSNorm
 
 
 HIDDEN = 896
@@ -73,7 +73,7 @@ def main():
         torch.rand_like(norm.weight) + 0.5
     )
 
-    print("NanoServe RMSNorm integration benchmark")
+    print("Isocline Infer RMSNorm integration benchmark")
     print("GPU:", torch.cuda.get_device_name(0))
     print("Operations per graph:", OPS)
     print("Latency unit: microseconds")
@@ -89,7 +89,7 @@ def main():
         graphs = {}
         outputs = {}
 
-        # Actual NanoServe PyTorch fallback.
+        # Actual Isocline Infer PyTorch fallback.
         normalization.NATIVE_RMSNORM_ENABLED = False
 
         graphs["original"], outputs["original"] = (
@@ -108,7 +108,7 @@ def main():
             )
         )
 
-        # Actual NanoServe native dispatch.
+        # Actual Isocline Infer native dispatch.
         normalization.NATIVE_RMSNORM_ENABLED = True
 
         graphs["native"], outputs["native"] = (

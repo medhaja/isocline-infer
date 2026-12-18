@@ -1,4 +1,6 @@
-# NanoServe V2-M2: opt-in measured Tensor Core dispatch
+# Isocline Infer V2-M2: opt-in measured Tensor Core dispatch
+
+> Historical milestone notes. The current repository already includes these changes. Do not reapply the old patch-installation commands; original hash-bound installers are archived under `history/v2_pre_rebrand/patches/`.
 
 Requires the V1 release (V4 dispatch profile, V5 native INT4 model hook, V10 serving
 benchmark) and the successfully compiled V2-M1 tiled extension. This ZIP does not
@@ -14,13 +16,13 @@ profile identity must match. The M1 log did not include a base hash; the builder
 cross-checks each observed adaptive route against the supplied V4 profile before
 binding its canonical hash. The speedups are kernel-only, not serving claims.
 
-## Installation and validation (PowerShell, repo root, nanoserve environment)
+## Installation and validation (PowerShell, repo root, isocline_infer environment)
 
-    Expand-Archive -Path "$HOME\Downloads\nanoserve_v2_m2_int4_tiled_dispatch_patch.zip" -DestinationPath . -Force
+    Expand-Archive -Path "$HOME\Downloads\isocline_infer_v2_m2_int4_tiled_dispatch_patch.zip" -DestinationPath . -Force
     .\setup_cuda_env.ps1
     $env:TORCH_CUDA_ARCH_LIST = "8.6"
     $env:MAX_JOBS = "2"
-    Remove-Item Env:NANOSERVE_INT4_TILED_PROFILE -ErrorAction SilentlyContinue
+    Remove-Item Env:ISOCLINE_INFER_INT4_TILED_PROFILE -ErrorAction SilentlyContinue
     python apply_int4_tiled_m2.py
     python -m pytest tests/test_int4_tiled_profile_m2.py tests/test_int4_tiled_dispatch_m2.py tests/test_int4_native_model.py -v
     python -u -m benchmarks.benchmark_int4_tiled_dispatch
@@ -41,9 +43,9 @@ checkpoint A/B add --mode activation_weighted and a distinct --output-dir.
 After GPU parity and serving validation, to enable the overlay for normal adaptive
 INT4 starts (existing INT4 configuration and base profile still required):
 
-    $env:NANOSERVE_INT4_TILED_PROFILE = (Resolve-Path .\int4_tiled_sm86_g64_m2.json).Path
+    $env:ISOCLINE_INFER_INT4_TILED_PROFILE = (Resolve-Path .\int4_tiled_sm86_g64_m2.json).Path
 
-Unset NANOSERVE_INT4_TILED_PROFILE to restore V1 behavior. The A/B runner
+Unset ISOCLINE_INFER_INT4_TILED_PROFILE to restore V1 behavior. The A/B runner
 automatically changes this variable in child server launches and restores any
 previous value. Existing FP16, INT8 and reference INT4 paths are unchanged.
 

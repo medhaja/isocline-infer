@@ -1,4 +1,6 @@
-# NanoServe V2-M5A — greedy prompt-lookup speculative decoding
+# Isocline Infer V2-M5A — greedy prompt-lookup speculative decoding
+
+> Historical milestone notes. The current repository already includes these changes. Do not reapply the old patch-installation commands; original hash-bound installers are archived under `history/v2_pre_rebrand/patches/`.
 
 M4C finalized mixed K8-G8 / V4-affine-G16 KV. This additive patch introduces
 real target-model speculative verification without extra weights. It is an
@@ -28,7 +30,7 @@ speedup is NOT guaranteed against optimized one-token CUDA Graphs.
 Speculation is greedy only. Finite-precision kernel/shape differences can
 change argmax; exact token parity is tested.
 
-## Run (PowerShell from NanoServe root)
+## Run (PowerShell from Isocline Infer root)
 
     python -m pytest tests/test_speculative_core_m5a.py tests/test_speculative_gpu_m5a.py -v
     python -u -m benchmarks.benchmark_speculative_m5a
@@ -37,7 +39,7 @@ Tests cover mock target correctness, n-gram lookup, full/partial acceptance,
 first rejection, stop/budget, randomized ragged batches, real allocator
 invariants, shared references, GPU target multi-position verification,
 reallocation, graph fallback, and native mixed KV COW. CPU tests use actual
-NanoServe SequenceState and BlockAllocator.
+Isocline Infer SequenceState and BlockAllocator.
 
 Benchmark uses local Qwen2.5-0.5B FP16 weights and identical request sets per
 paired trial. Compares FP16 and accelerated mixed K8/V4 KV separately at batch

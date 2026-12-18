@@ -2,10 +2,10 @@ import pytest
 import torch
 from types import SimpleNamespace
 
-from nanoserve.models import native_decode as nd
-from nanoserve.models.paged_attention import vectorized_decode_attention
-from nanoserve.models.attention import Attention
-from nanoserve.memory.paged_cache import PagedKVCache
+from isocline_infer.models import native_decode as nd
+from isocline_infer.models.paged_attention import vectorized_decode_attention
+from isocline_infer.models.attention import Attention
+from isocline_infer.memory.paged_cache import PagedKVCache
 
 pytestmark = pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA required")
 

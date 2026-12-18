@@ -11,7 +11,7 @@ from benchmarks.benchmark_release_serving import COMMON,run_one
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--profile",default="int4_dispatch_sm86_g64.json")
-    p.add_argument("--checkpoint-root",default="checkpoints/nanoserve_v9")
+    p.add_argument("--checkpoint-root",default="checkpoints/isocline_infer_v9")
     p.add_argument("--mode",choices=("fp16","int4"),default="int4")
     p.add_argument("--output-dir",default="v2_m3b_serving_ab")
     p.add_argument("--repeats",type=int,choices=(1,2,3),default=2)
@@ -24,8 +24,8 @@ def main():
     a=p.parse_args()
     if a.threads<1 or a.cooldown<0 or min(a.startup_timeout,a.benchmark_timeout)<=0 or not 1<=a.port<=65535:
         p.error("Invalid runtime settings")
-    from nanoserve.server.config import ServerConfig
-    from nanoserve.config import ModelConfig
+    from isocline_infer.server.config import ServerConfig
+    from isocline_infer.config import ModelConfig
     cfg=ServerConfig()
     required=dict(model_name="qwen2.5-0.5b",num_blocks=1024,block_size=16,max_running_requests=32,
                   max_batched_tokens=256,prefill_chunk_size=128,max_pending_requests=64,
@@ -42,15 +42,15 @@ def main():
     arms=["fp16_kv","int8_kv"]
     if a.include_fp16_native:arms.append("fp16_native_kv")
     old_common=dict(COMMON)
-    overlay="NANOSERVE_INT4_TILED_PROFILE"
+    overlay="ISOCLINE_INFER_INT4_TILED_PROFILE"
     old_overlay=os.environ.pop(overlay,None)
     results=[]
     try:
         for trial in range(1,a.repeats+1):
             order=arms if trial%2 else list(reversed(arms))
             for arm in order:
-                COMMON["NANOSERVE_KV_CACHE_DTYPE"]="int8" if arm=="int8_kv" else "fp16"
-                COMMON["NANOSERVE_NATIVE_PAGED_ATTENTION"]="1" if arm=="fp16_native_kv" else "0"
+                COMMON["ISOCLINE_INFER_KV_CACHE_DTYPE"]="int8" if arm=="int8_kv" else "fp16"
+                COMMON["ISOCLINE_INFER_NATIVE_PAGED_ATTENTION"]="1" if arm=="fp16_native_kv" else "0"
                 folder=out/arm;folder.mkdir(exist_ok=True)
                 print(f"KV benchmark arm: {arm}",flush=True)
                 r=run_one(a,root,folder,a.mode,"fixed32",trial)

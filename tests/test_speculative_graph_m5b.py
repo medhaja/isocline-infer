@@ -1,12 +1,12 @@
 import pytest
 import torch
 
-from nanoserve.engine.batch import PackedBatch,BatchSegment
-from nanoserve.engine.batched_graph import classify_graph
-from nanoserve.engine.speculative_graph import expand_causal_query_rows,GraphSpeculativeExecutor
-from nanoserve.engine.speculative import GreedyRequest,SpeculativeGenerator
-from nanoserve.config import ModelConfig
-from nanoserve.models.qwen import QwenForCausalLM
+from isocline_infer.engine.batch import PackedBatch,BatchSegment
+from isocline_infer.engine.batched_graph import classify_graph
+from isocline_infer.engine.speculative_graph import expand_causal_query_rows,GraphSpeculativeExecutor
+from isocline_infer.engine.speculative import GreedyRequest,SpeculativeGenerator
+from isocline_infer.config import ModelConfig
+from isocline_infer.models.qwen import QwenForCausalLM
 
 
 def test_causal_metadata():
@@ -39,14 +39,14 @@ def test_bad_metadata_rejected_without_mutation():
 
 CUDA=pytest.mark.skipif(not torch.cuda.is_available(),reason="CUDA required")
 def make(monkeypatch,mode,graphs=True):
-    monkeypatch.setenv("NANOSERVE_KV_CACHE_DTYPE",mode)
-    monkeypatch.setenv("NANOSERVE_MIXED_KV_DECODE","native")
-    monkeypatch.setenv("NANOSERVE_INT8_KV_DECODE","native")
-    monkeypatch.setenv("NANOSERVE_BATCHED_GRAPH","1" if graphs else "0")
-    monkeypatch.setenv("NANOSERVE_PADDED_GRAPH","1")
-    monkeypatch.setenv("NANOSERVE_REUSE_GRAPH_METADATA","1")
-    monkeypatch.setenv("NANOSERVE_MAX_DECODE_GRAPHS","8")
-    monkeypatch.setenv("NANOSERVE_VECTORIZED_DECODE","1")
+    monkeypatch.setenv("ISOCLINE_INFER_KV_CACHE_DTYPE",mode)
+    monkeypatch.setenv("ISOCLINE_INFER_MIXED_KV_DECODE","native")
+    monkeypatch.setenv("ISOCLINE_INFER_INT8_KV_DECODE","native")
+    monkeypatch.setenv("ISOCLINE_INFER_BATCHED_GRAPH","1" if graphs else "0")
+    monkeypatch.setenv("ISOCLINE_INFER_PADDED_GRAPH","1")
+    monkeypatch.setenv("ISOCLINE_INFER_REUSE_GRAPH_METADATA","1")
+    monkeypatch.setenv("ISOCLINE_INFER_MAX_DECODE_GRAPHS","8")
+    monkeypatch.setenv("ISOCLINE_INFER_VECTORIZED_DECODE","1")
     torch.manual_seed(825)
     cfg=ModelConfig(vocab_size=128,hidden_size=256,intermediate_size=384,
         num_hidden_layers=2,num_attention_heads=4,num_key_value_heads=2,max_position_embeddings=1024)

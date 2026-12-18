@@ -4,8 +4,8 @@ import json
 import torch
 import torch.nn.functional as F
 from benchmarks.benchmark_int8_gemv import measure
-from nanoserve.kernels.int4_gemv import forward, load_extension
-from nanoserve.models.int4_quantization import Int4Linear, quantize_groupwise_int4
+from isocline_infer.kernels.int4_gemv import forward, load_extension
+from isocline_infer.models.int4_quantization import Int4Linear, quantize_groupwise_int4
 
 
 @torch.no_grad()

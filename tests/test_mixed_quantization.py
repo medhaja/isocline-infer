@@ -3,9 +3,9 @@ import pytest
 import torch
 from torch import nn
 
-from nanoserve.models.int4_quantization import Int4Linear
-from nanoserve.models.quantization import Int8Linear
-from nanoserve.models.mixed_quantization import PROJECTIONS, quantize_mixed_model
+from isocline_infer.models.int4_quantization import Int4Linear
+from isocline_infer.models.quantization import Int8Linear
+from isocline_infer.models.mixed_quantization import PROJECTIONS, quantize_mixed_model
 
 
 def tiny():

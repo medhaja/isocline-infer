@@ -6,8 +6,8 @@ import torch.nn.functional as F
 
 from transformers import AutoModelForCausalLM
 
-from nanoserve.models.weight_loader import load_model
-from nanoserve.models.tokenizer import Tokenizer
+from isocline_infer.models.weight_loader import load_model
+from isocline_infer.models.tokenizer import Tokenizer
 
 
 MODEL_PATH = "models/qwen-0.5b"
@@ -35,7 +35,7 @@ def test_reference_model():
         for prompt in prompts
     ]
 
-    # Run NanoServe first.
+    # Run Isocline Infer first.
     ours = load_model(MODEL_PATH)
 
     actual_outputs = []
@@ -50,7 +50,7 @@ def test_reference_model():
                 logits.float().cpu()
             )
 
-    # Release NanoServe before loading HF.
+    # Release Isocline Infer before loading HF.
     del ours
 
     gc.collect()

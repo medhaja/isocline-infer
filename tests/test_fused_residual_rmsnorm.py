@@ -1,7 +1,7 @@
 import pytest
 import torch
 
-from nanoserve.kernels.fused_residual_rmsnorm import load_extension
+from isocline_infer.kernels.fused_residual_rmsnorm import load_extension
 
 EPS = 1e-6
 pytestmark = pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA required")

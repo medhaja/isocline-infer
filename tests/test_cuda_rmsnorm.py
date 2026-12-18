@@ -2,7 +2,7 @@
 import pytest
 import torch
 
-from nanoserve.kernels.rmsnorm import load_extension
+from isocline_infer.kernels.rmsnorm import load_extension
 
 
 EPS = 1e-6

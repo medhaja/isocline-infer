@@ -9,7 +9,7 @@ import torch
 import torch.nn.functional as F
 
 from benchmarks.check_int4_model import PROMPTS, compare
-from nanoserve.models.mixed_quantization import PROJECTIONS, quantize_mixed_model
+from isocline_infer.models.mixed_quantization import PROJECTIONS, quantize_mixed_model
 
 HOLDOUT = [
     "A bicycle has two wheels and is powered by pedals.",
@@ -33,7 +33,7 @@ def emit(record):
 
 @torch.inference_mode()
 def evaluate(path, pol, group, ids):
-    from nanoserve.models.weight_loader import load_model
+    from isocline_infer.models.weight_loader import load_model
     gc.collect()
     torch.cuda.empty_cache()
     torch.cuda.synchronize()
@@ -87,14 +87,14 @@ def main():
         p.error("--budget-mib must be positive and finite")
     if not torch.cuda.is_available():
         raise RuntimeError("CUDA required")
-    for flag in ("NANOSERVE_NATIVE_RMSNORM", "NANOSERVE_FUSED_RESIDUAL_RMSNORM",
-                 "NANOSERVE_FUSED_SWIGLU", "NANOSERVE_NATIVE_PAGED_ATTENTION"):
+    for flag in ("ISOCLINE_INFER_NATIVE_RMSNORM", "ISOCLINE_INFER_FUSED_RESIDUAL_RMSNORM",
+                 "ISOCLINE_INFER_FUSED_SWIGLU", "ISOCLINE_INFER_NATIVE_PAGED_ATTENTION"):
         os.environ[flag] = "0"
-    os.environ["NANOSERVE_INT8_BACKEND"] = "reference"
+    os.environ["ISOCLINE_INFER_INT8_BACKEND"] = "reference"
     if a.model_path is None:
-        from nanoserve.server.config import ServerConfig
+        from isocline_infer.server.config import ServerConfig
         a.model_path = ServerConfig().model_path
-    from nanoserve.models.tokenizer import Tokenizer
+    from isocline_infer.models.tokenizer import Tokenizer
     tokenizer = Tokenizer(a.model_path)
     cal = [list(tokenizer.encode(t)) for t in PROMPTS]
     hold = [list(tokenizer.encode(t)) for t in HOLDOUT]

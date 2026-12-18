@@ -4,7 +4,7 @@ import re
 import unittest
 from pathlib import Path
 
-CU=Path(__file__).resolve().parents[1]/"nanoserve/kernels/int4_tensor_tiled.cu"
+CU=Path(__file__).resolve().parents[1]/"isocline_infer/kernels/int4_tensor_tiled.cu"
 # Extract actual compiled candidate parameters directly from the launch table.
 GEOMETRIES=[tuple(map(int,match)) for match in re.findall(
     r"case \d+: launch_tile<GROUP,(\d+),(\d+),(\d+),(\d+)>",CU.read_text())]

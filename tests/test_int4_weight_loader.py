@@ -5,9 +5,9 @@ import pytest
 import torch
 from safetensors.torch import save_file
 
-from nanoserve.models.quantization import Int8Linear
-from nanoserve.models.int4_quantization import Int4Linear, quantize_model_int4
-from nanoserve.models import weight_loader
+from isocline_infer.models.quantization import Int8Linear
+from isocline_infer.models.int4_quantization import Int4Linear, quantize_model_int4
+from isocline_infer.models import weight_loader
 from torch import nn
 
 class TinyQwen(nn.Module):
@@ -61,11 +61,11 @@ def checkpoint(tmp_path, monkeypatch):
 ])
 def test_loader_modes(checkpoint,monkeypatch,env_mode,explicit,expected4,expected8):
     if env_mode is None:
-        monkeypatch.delenv("NANOSERVE_WEIGHT_QUANTIZATION",raising=False)
+        monkeypatch.delenv("ISOCLINE_INFER_WEIGHT_QUANTIZATION",raising=False)
     else:
-        monkeypatch.setenv("NANOSERVE_WEIGHT_QUANTIZATION",env_mode)
-    monkeypatch.setenv("NANOSERVE_INT4_GROUP_SIZE","32")
-    monkeypatch.setenv("NANOSERVE_INT8_BACKEND","reference")
+        monkeypatch.setenv("ISOCLINE_INFER_WEIGHT_QUANTIZATION",env_mode)
+    monkeypatch.setenv("ISOCLINE_INFER_INT4_GROUP_SIZE","32")
+    monkeypatch.setenv("ISOCLINE_INFER_INT8_BACKEND","reference")
     model=weight_loader.load_model(checkpoint,device="cpu",dtype=torch.float16,weight_quantization=explicit)
     assert sum(isinstance(m,Int4Linear) for m in model.modules())==expected4
     assert sum(isinstance(m,Int8Linear) for m in model.modules())==expected8
@@ -93,6 +93,6 @@ def test_conversion_report(group_size):
 
 
 def test_invalid_group_flag(checkpoint,monkeypatch):
-    monkeypatch.setenv("NANOSERVE_INT4_GROUP_SIZE","96")
+    monkeypatch.setenv("ISOCLINE_INFER_INT4_GROUP_SIZE","96")
     with pytest.raises(ValueError,match="group_size"):
         weight_loader.load_model(checkpoint,device="cpu",weight_quantization="int4")

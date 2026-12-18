@@ -1,4 +1,12 @@
-conda activate nanoserve
+param([string]$CondaEnvironment = "")
+
+# Preserve the caller's existing validated environment unless explicitly requested.
+if ($CondaEnvironment) {
+    conda activate $CondaEnvironment
+}
+if (-not $env:CONDA_PREFIX) {
+    throw "Activate your Python/CUDA conda environment before running this script."
+}
 
 # Visual Studio configuration
 $vsRoot = "C:\Program Files\Microsoft Visual Studio\18\Community"
@@ -57,10 +65,10 @@ Remove-Item Env:CL -ErrorAction SilentlyContinue
 $env:NVCC_PREPEND_FLAGS = "-Xcompiler=/Zc:preprocessor"
 
 # Separate cache for MSVC 14.44
-$env:TORCH_EXTENSIONS_DIR = "$env:TEMP\nanoserve_torch_ext_msvc1444"
+$env:TORCH_EXTENSIONS_DIR = "$env:TEMP\isocline_infer_torch_ext_msvc1444"
 
 # Verify configuration
-Write-Host "`nNanoServe environment initialized" -ForegroundColor Green
+Write-Host "`nIsocline Infer environment initialized" -ForegroundColor Green
 
 Write-Host "`nMSVC Compiler:" -ForegroundColor Cyan
 where.exe cl

@@ -9,7 +9,7 @@ import time
 import urllib.error
 import urllib.request
 
-from run_nanoserve_v2 import PROFILES
+from run_isocline_infer_v2 import PROFILES
 
 ROOT=Path(__file__).resolve().parents[1]
 
@@ -32,7 +32,7 @@ def one(profile,port,folder,timeout):
     log=folder/(profile+".log")
     with log.open("wb") as out:
         start=time.perf_counter()
-        proc=subprocess.Popen([sys.executable,"-u",str(ROOT/"run_nanoserve_v2.py"),
+        proc=subprocess.Popen([sys.executable,"-u",str(ROOT/"run_isocline_infer_v2.py"),
                                "--profile",profile,"--port",str(port)],cwd=ROOT,stdout=out,stderr=subprocess.STDOUT)
         try:
             while True:

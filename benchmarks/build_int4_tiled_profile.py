@@ -2,8 +2,8 @@
 import argparse
 import json
 from pathlib import Path
-from nanoserve.kernels.int4_dispatch_profile import read_log
-from nanoserve.kernels.int4_tiled_profile import build_overlay,read_json
+from isocline_infer.kernels.int4_dispatch_profile import read_log
+from isocline_infer.kernels.int4_tiled_profile import build_overlay,read_json
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)

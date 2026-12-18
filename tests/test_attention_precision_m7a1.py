@@ -1,10 +1,10 @@
 import pytest
 import torch
 
-from nanoserve.models.attention_precision import stable_grouped_attention
-from nanoserve.models.attention import scaled_dot_product_attention, static_scaled_dot_product_attention
-from nanoserve.models.paged_attention import grouped_attention,vectorized_decode_attention
-from nanoserve.models.prefill_policy import packed_prefill_attention
+from isocline_infer.models.attention_precision import stable_grouped_attention
+from isocline_infer.models.attention import scaled_dot_product_attention, static_scaled_dot_product_attention
+from isocline_infer.models.paged_attention import grouped_attention,vectorized_decode_attention
+from isocline_infer.models.prefill_policy import packed_prefill_attention
 
 
 DEVICES=["cpu","cuda"] if torch.cuda.is_available() else ["cpu"]
@@ -20,9 +20,9 @@ def outlier_inputs(device):
 @pytest.mark.parametrize("device",DEVICES)
 def test_fp16_raw_scores_overflow_but_fp32_is_finite(monkeypatch,device):
     q,k,v=outlier_inputs(device)
-    monkeypatch.setenv("NANOSERVE_ATTENTION_PRECISION","legacy")
+    monkeypatch.setenv("ISOCLINE_INFER_ATTENTION_PRECISION","legacy")
     assert not torch.isfinite(grouped_attention(q,k,v)).all()
-    monkeypatch.setenv("NANOSERVE_ATTENTION_PRECISION","fp32")
+    monkeypatch.setenv("ISOCLINE_INFER_ATTENTION_PRECISION","fp32")
     actual=grouped_attention(q,k,v)
     expected=torch.tensor([2.,2.5,3.],device=device,dtype=q.dtype).reshape(1,1,3,1).expand_as(actual)
     assert torch.isfinite(actual).all()
@@ -34,7 +34,7 @@ def test_fp16_raw_scores_overflow_but_fp32_is_finite(monkeypatch,device):
 @pytest.mark.parametrize("device",DEVICES)
 def test_dense_and_static(monkeypatch,device):
     q,k,v=outlier_inputs(device)
-    monkeypatch.setenv("NANOSERVE_ATTENTION_PRECISION","fp32")
+    monkeypatch.setenv("ISOCLINE_INFER_ATTENTION_PRECISION","fp32")
     k=k.repeat_interleave(2,dim=1);v=v.repeat_interleave(2,dim=1)
     dense=scaled_dot_product_attention(q,k,v)
     expected=torch.tensor([2.,2.5,3.],device=device,dtype=q.dtype).reshape(1,1,3,1).expand_as(dense)
@@ -47,7 +47,7 @@ def test_dense_and_static(monkeypatch,device):
 
 @pytest.mark.parametrize("device",DEVICES)
 def test_vectorized_decode_mask(monkeypatch,device):
-    monkeypatch.setenv("NANOSERVE_ATTENTION_PRECISION","fp32")
+    monkeypatch.setenv("ISOCLINE_INFER_ATTENTION_PRECISION","fp32")
     q=torch.full((1,4,2,128),100.,dtype=torch.float16,device=device)
     k=torch.full((1,2,8,128),100.,dtype=torch.float16,device=device)
     v=torch.tensor([1,3,99,99,2,4,6,8],dtype=torch.float16,device=device).reshape(1,1,8,1).expand_as(k).contiguous()
@@ -60,7 +60,7 @@ def test_vectorized_decode_mask(monkeypatch,device):
 
 
 def test_fp32_policy_overrides_fused_and_does_not_sanitize(monkeypatch):
-    monkeypatch.setenv("NANOSERVE_ATTENTION_PRECISION","fp32")
+    monkeypatch.setenv("ISOCLINE_INFER_ATTENTION_PRECISION","fp32")
     q,k,v=outlier_inputs("cpu")
     a=grouped_attention(q,k,v)
     for mode in ("reference","auto","guarded","suffix","tiled"):
@@ -71,30 +71,30 @@ def test_fp32_policy_overrides_fused_and_does_not_sanitize(monkeypatch):
 
 
 def test_default_unchanged(monkeypatch):
-    monkeypatch.delenv("NANOSERVE_ATTENTION_PRECISION",raising=False)
+    monkeypatch.delenv("ISOCLINE_INFER_ATTENTION_PRECISION",raising=False)
     q,k,v=outlier_inputs("cpu")
     a=grouped_attention(q,k,v)
-    monkeypatch.setenv("NANOSERVE_ATTENTION_PRECISION","legacy")
+    monkeypatch.setenv("ISOCLINE_INFER_ATTENTION_PRECISION","legacy")
     b=grouped_attention(q,k,v)
     assert torch.equal(torch.isnan(a),torch.isnan(b))
-    monkeypatch.setenv("NANOSERVE_ATTENTION_PRECISION","bad")
+    monkeypatch.setenv("ISOCLINE_INFER_ATTENTION_PRECISION","bad")
     with pytest.raises(ValueError):grouped_attention(q,k,v)
 
 
 @pytest.mark.skipif(not torch.cuda.is_available(),reason="CUDA required")
 @torch.inference_mode()
 def test_fp32_precision_cuda_graph(monkeypatch):
-    from nanoserve.config import ModelConfig
-    from nanoserve.models.qwen import QwenForCausalLM
-    from nanoserve.engine.batch_executor import BatchedModelExecutor
-    from nanoserve.engine.batch import BatchItem
-    monkeypatch.setenv("NANOSERVE_ATTENTION_PRECISION","fp32")
-    monkeypatch.setenv("NANOSERVE_KV_CACHE_DTYPE","fp16")
-    monkeypatch.setenv("NANOSERVE_BATCHED_GRAPH","1")
-    monkeypatch.setenv("NANOSERVE_PADDED_GRAPH","1")
-    monkeypatch.setenv("NANOSERVE_GRAPH_GREEDY","1")
-    monkeypatch.setenv("NANOSERVE_VECTORIZED_DECODE","1")
-    monkeypatch.setenv("NANOSERVE_MAX_DECODE_GRAPHS","4")
+    from isocline_infer.config import ModelConfig
+    from isocline_infer.models.qwen import QwenForCausalLM
+    from isocline_infer.engine.batch_executor import BatchedModelExecutor
+    from isocline_infer.engine.batch import BatchItem
+    monkeypatch.setenv("ISOCLINE_INFER_ATTENTION_PRECISION","fp32")
+    monkeypatch.setenv("ISOCLINE_INFER_KV_CACHE_DTYPE","fp16")
+    monkeypatch.setenv("ISOCLINE_INFER_BATCHED_GRAPH","1")
+    monkeypatch.setenv("ISOCLINE_INFER_PADDED_GRAPH","1")
+    monkeypatch.setenv("ISOCLINE_INFER_GRAPH_GREEDY","1")
+    monkeypatch.setenv("ISOCLINE_INFER_VECTORIZED_DECODE","1")
+    monkeypatch.setenv("ISOCLINE_INFER_MAX_DECODE_GRAPHS","4")
     torch.manual_seed(43)
     cfg=ModelConfig(vocab_size=128,hidden_size=256,intermediate_size=384,
                     num_hidden_layers=2,num_attention_heads=2,num_key_value_heads=1,

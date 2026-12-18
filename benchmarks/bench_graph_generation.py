@@ -5,19 +5,19 @@ import statistics
 
 import torch
 
-from nanoserve.models.weight_loader import load_model
+from isocline_infer.models.weight_loader import load_model
 
-from nanoserve.models.tokenizer import Tokenizer
+from isocline_infer.models.tokenizer import Tokenizer
 
-from nanoserve.engine.graph_sampler import (
+from isocline_infer.engine.graph_sampler import (
     SamplingConfig
 )
 
-from nanoserve.engine.graph_executor import (
+from isocline_infer.engine.graph_executor import (
     CUDAGraphExecutor
 )
 
-from nanoserve.engine.graph_generator import (
+from isocline_infer.engine.graph_generator import (
     GraphGenerator
 )
 

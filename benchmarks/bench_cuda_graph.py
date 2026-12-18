@@ -2,7 +2,7 @@
 import torch
 import time
 
-from nanoserve.models.weight_loader import load_model
+from isocline_infer.models.weight_loader import load_model
 
 
 @torch.inference_mode()

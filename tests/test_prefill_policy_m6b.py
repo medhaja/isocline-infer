@@ -1,9 +1,9 @@
 import pytest
 import torch
 
-from nanoserve.memory.paged_cache import PagedKVCache
-from nanoserve.models.paged_attention import grouped_attention
-from nanoserve.models.prefill_policy import (
+from isocline_infer.memory.paged_cache import PagedKVCache
+from isocline_infer.models.paged_attention import grouped_attention
+from isocline_infer.models.prefill_policy import (
     packed_prefill_attention, suffix_attention, policy_stats, reset_policy_stats,
 )
 
@@ -35,13 +35,13 @@ def test_guard_uses_actual_cache_type(monkeypatch,q_len,k_len):
     class Compressed(PagedKVCache):pass
     cache=Compressed.__new__(Compressed)
     cache.dtype=torch.float16 # compressed cache still exposes compute dtype
-    monkeypatch.setenv("NANOSERVE_KV_CACHE_DTYPE","fp16")
+    monkeypatch.setenv("ISOCLINE_INFER_KV_CACHE_DTYPE","fp16")
     q,k,v=inputs(q_len,k_len)
     reset_policy_stats(clear_choices=True)
     ref=grouped_attention(q,k,v)
     assert torch.equal(packed_prefill_attention(q,k,v,cache,mode="guarded"),ref)
     assert policy_stats()["paths"]=={"guarded_cache_reference":1}
-    monkeypatch.setenv("NANOSERVE_KV_CACHE_DTYPE","k8g8_v4a16")
+    monkeypatch.setenv("ISOCLINE_INFER_KV_CACHE_DTYPE","k8g8_v4a16")
     reset_policy_stats(clear_choices=True)
     actual=packed_prefill_attention(q,k,v,dense_stub(),mode="guarded")
     torch.testing.assert_close(actual,ref,atol=3e-6,rtol=3e-5)
@@ -49,12 +49,12 @@ def test_guard_uses_actual_cache_type(monkeypatch,q_len,k_len):
 
 
 def test_default_and_single_token(monkeypatch):
-    monkeypatch.delenv("NANOSERVE_PREFILL_ATTENTION",raising=False)
+    monkeypatch.delenv("ISOCLINE_INFER_PREFILL_ATTENTION",raising=False)
     q,k,v=inputs(32,65)
     reset_policy_stats()
     assert torch.equal(packed_prefill_attention(q,k,v,dense_stub()),grouped_attention(q,k,v))
     q,k,v=inputs(1,65)
-    monkeypatch.setenv("NANOSERVE_PREFILL_ATTENTION","guarded")
+    monkeypatch.setenv("ISOCLINE_INFER_PREFILL_ATTENTION","guarded")
     assert torch.equal(packed_prefill_attention(q,k,v,dense_stub()),grouped_attention(q,k,v))
     assert policy_stats()["paths"]=={}
 
@@ -94,15 +94,15 @@ def test_cuda_suffix_no_future_leak():
 @pytest.mark.parametrize("kv",["fp16","int8_g32","k8g8_v4a16"])
 @torch.inference_mode()
 def test_guarded_packed_cache(monkeypatch,kv):
-    from nanoserve.config import ModelConfig
-    from nanoserve.engine.batch import BatchItem
-    from nanoserve.engine.batch_executor import BatchedModelExecutor
-    from nanoserve.models.qwen import QwenForCausalLM
-    monkeypatch.setenv("NANOSERVE_KV_CACHE_DTYPE",kv)
-    monkeypatch.setenv("NANOSERVE_INT8_KV_DECODE","native")
-    monkeypatch.setenv("NANOSERVE_MIXED_KV_DECODE","native")
-    monkeypatch.setenv("NANOSERVE_BATCHED_GRAPH","0")
-    monkeypatch.setenv("NANOSERVE_VECTORIZED_DECODE","1")
+    from isocline_infer.config import ModelConfig
+    from isocline_infer.engine.batch import BatchItem
+    from isocline_infer.engine.batch_executor import BatchedModelExecutor
+    from isocline_infer.models.qwen import QwenForCausalLM
+    monkeypatch.setenv("ISOCLINE_INFER_KV_CACHE_DTYPE",kv)
+    monkeypatch.setenv("ISOCLINE_INFER_INT8_KV_DECODE","native")
+    monkeypatch.setenv("ISOCLINE_INFER_MIXED_KV_DECODE","native")
+    monkeypatch.setenv("ISOCLINE_INFER_BATCHED_GRAPH","0")
+    monkeypatch.setenv("ISOCLINE_INFER_VECTORIZED_DECODE","1")
     torch.manual_seed(618)
     cfg=ModelConfig(vocab_size=256,hidden_size=256,intermediate_size=384,
                     num_hidden_layers=2,num_attention_heads=4,num_key_value_heads=2,
@@ -110,7 +110,7 @@ def test_guarded_packed_cache(monkeypatch,kv):
     model=QwenForCausalLM(cfg).cuda().half().eval().requires_grad_(False)
     ex=BatchedModelExecutor(model,num_blocks=64,block_size=16)
     def run(mode):
-        monkeypatch.setenv("NANOSERVE_PREFILL_ATTENTION",mode)
+        monkeypatch.setenv("ISOCLINE_INFER_PREFILL_ATTENTION",mode)
         a,b,c=(ex.create_request(i) for i in ("a","b","c"))
         outputs=[]
         try:

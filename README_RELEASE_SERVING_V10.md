@@ -1,12 +1,14 @@
-# NanoServe V10 — full regression and release serving comparison
+# Isocline Infer V10 — full regression and release serving comparison
+
+> Historical milestone notes. The current repository already includes these changes. Do not reapply the old patch-installation commands; original hash-bound installers are archived under `history/v2_pre_rebrand/patches/`.
 
 Prerequisites: V6 serving runner, V7/V8/V9, the three V9 exported checkpoint
-directories under checkpoints/nanoserve_v9, existing Qwen2.5-0.5B model and
+directories under checkpoints/isocline_infer_v9, existing Qwen2.5-0.5B model and
 group-64 SM86 dispatch profile. This patch adds benchmark/test files only;
 no implementation or server changes. Do not run a separate server while
 running the benchmark.
 
-## Run from NanoServe root
+## Run from Isocline Infer root
 
     python -m unittest discover -s tests -p test_release_serving_benchmark.py -v
     python -m pytest tests -q
@@ -47,7 +49,7 @@ Both include cold graph capture overhead. The historical settings include
 1 inference thread, native RMSNorm/residual/SwiGLU enabled, native paged
 attention off, graph registry 12, prefix caching on, group 64 and 1024 KV
 blocks. Native paged attention is disabled intentionally for comparability
-with V6/V7, not because it is absent from NanoServe. ServerConfig is checked
+with V6/V7, not because it is absent from Isocline Infer. ServerConfig is checked
 rather than overwritten. TTFT is a first-nonempty-SSE-text proxy. Memory is
 PyTorch CUDA allocation, not total GPU board use. Identical output lengths
 do not guarantee identical generated text or quality.

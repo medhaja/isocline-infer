@@ -2,7 +2,7 @@ import json
 import unittest
 import tempfile
 from pathlib import Path
-from nanoserve.kernels.int4_dispatch_profile import (
+from isocline_infer.kernels.int4_dispatch_profile import (
     SHAPES, ROWS, SPLITS, CANDIDATES, FOOTER, build_profile, DispatchProfile,
     verify_tests, choose, read_log,
 )

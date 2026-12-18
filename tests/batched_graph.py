@@ -11,7 +11,7 @@ from dataclasses import dataclass
 
 import torch
 
-from nanoserve.engine.batch import PackedBatch
+from isocline_infer.engine.batch import PackedBatch
 
 
 BATCH_SIZES = (1, 2, 4, 8, 16, 32)
@@ -22,7 +22,7 @@ def parse_context_padding_ratio(value):
     """Accept finite ratios >= 1, or positive infinity to disable the guard."""
     ratio = float(value)
     if math.isnan(ratio) or ratio < 1:
-        raise ValueError("NANOSERVE_MAX_CONTEXT_PADDING_RATIO must be >= 1 or inf")
+        raise ValueError("ISOCLINE_INFER_MAX_CONTEXT_PADDING_RATIO must be >= 1 or inf")
     return ratio
 
 
@@ -164,16 +164,16 @@ class BatchedDecodeGraphs:
         self.device = device
         self.entries = {}
         self.max_context_padding_ratio = parse_context_padding_ratio(
-            os.environ.get("NANOSERVE_MAX_CONTEXT_PADDING_RATIO", "2.0")
+            os.environ.get("ISOCLINE_INFER_MAX_CONTEXT_PADDING_RATIO", "2.0")
         )
-        self.max_graphs = max(0, int(os.environ.get("NANOSERVE_MAX_DECODE_GRAPHS", "6")))
+        self.max_graphs = max(0, int(os.environ.get("ISOCLINE_INFER_MAX_DECODE_GRAPHS", "6")))
         self.captures = 0
         self.replays = 0
         self.fallbacks = 0
         self.capture_ms = 0.0
-        self.padded = os.environ.get("NANOSERVE_PADDED_GRAPH", "0") == "1"
+        self.padded = os.environ.get("ISOCLINE_INFER_PADDED_GRAPH", "0") == "1"
         self.scratch = cache.reserve_graph_scratch(max(BATCH_SIZES)) if self.padded else None
-        self.reuse_metadata = os.environ.get("NANOSERVE_REUSE_GRAPH_METADATA", "0") == "1"
+        self.reuse_metadata = os.environ.get("ISOCLINE_INFER_REUSE_GRAPH_METADATA", "0") == "1"
         self.metadata_reuse_updates = 0
         self.padded_replays = 0
         self.real_rows = 0
@@ -181,7 +181,7 @@ class BatchedDecodeGraphs:
         self.fallback_reasons = Counter()
         self.replays_by_key = Counter()
         self.registry_misses = Counter()
-        self.profile = os.environ.get("NANOSERVE_GRAPH_PROFILE", "0") == "1"
+        self.profile = os.environ.get("ISOCLINE_INFER_GRAPH_PROFILE", "0") == "1"
         self.timing_ms = Counter()
         self.memory_at_init = self._memory_stats()
         self.capture_memory = {}

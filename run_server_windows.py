@@ -123,7 +123,7 @@ print(f"[MSVC] Linker:   {LINK_EXE}", flush=True)
 
 if "--preload-only" in sys.argv:
 
-    from nanoserve.kernels.preload import (
+    from isocline_infer.kernels.preload import (
         preload_cuda_extensions,
     )
 
@@ -137,7 +137,7 @@ if "--preload-only" in sys.argv:
     sys.exit(0)
 
 # --------------------------------------------------
-# Launch NanoServe
+# Launch Isocline Infer
 # --------------------------------------------------
 
 server = Path(__file__).resolve().with_name(

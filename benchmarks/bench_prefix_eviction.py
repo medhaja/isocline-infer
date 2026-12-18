@@ -3,9 +3,9 @@ import time
 
 import torch
 
-from nanoserve.config import ModelConfig
-from nanoserve.memory.paged_cache import PagedKVCache
-from nanoserve.memory.prefix_cache import PrefixCache
+from isocline_infer.config import ModelConfig
+from isocline_infer.memory.paged_cache import PagedKVCache
+from isocline_infer.memory.prefix_cache import PrefixCache
 
 
 def main():

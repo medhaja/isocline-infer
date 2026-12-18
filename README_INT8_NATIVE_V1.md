@@ -1,4 +1,6 @@
-# NanoServe native W8A16 GEMV V1
+# Isocline Infer native W8A16 GEMV V1
+
+> Historical milestone notes. The current repository already includes these changes. Do not reapply the old patch-installation commands; original hash-bound installers are archived under `history/v2_pre_rebrand/patches/`.
 
 Standalone experiment. No existing files replaced. Quantization reference patch is required.
 
@@ -9,10 +11,10 @@ Standalone experiment. No existing files replaced. Quantization reference patch 
 - Same current CUDA stream; preload before CUDA Graph capture. Inference only; no backward.
 - Windows JIT loader temporarily supplies explicit compiler discovery path, restores PyTorch module attribute afterwards. Set MSVC/SDK env as before; do not compile concurrently in multiple threads of same process.
 
-From repo root, stop server and activate nanoserve. Use the existing MSVC/SDK environment. Set TORCH_CUDA_ARCH_LIST=8.6 and MAX_JOBS=2 on the RTX 3060.
+From repo root, stop server and activate isocline_infer. Use the existing MSVC/SDK environment. Set TORCH_CUDA_ARCH_LIST=8.6 and MAX_JOBS=2 on the RTX 3060.
 
 ```
-python -m nanoserve.kernels.int8_gemv
+python -m isocline_infer.kernels.int8_gemv
 python -m pytest tests/test_int8_gemv.py -v
 python -u -m benchmarks.benchmark_int8_gemv
 ```

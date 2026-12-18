@@ -8,8 +8,8 @@ import time
 import torch
 
 from benchmarks.check_mixed_precision import evaluate, metrics, policy, HOLDOUT
-from nanoserve.models.int4_calibration import collect_input_moments, convert_calibrated_model
-from nanoserve.models.int4_quantization import Int4Linear
+from isocline_infer.models.int4_calibration import collect_input_moments, convert_calibrated_model
+from isocline_infer.models.int4_quantization import Int4Linear
 
 # Separate, hand-written examples; no claim of benchmark dataset coverage.
 CALIBRATION = [
@@ -58,7 +58,7 @@ def emit(obj):
 
 @torch.inference_mode()
 def calibrated_run(path, group, mode, calibration_ids, eval_ids):
-    from nanoserve.models.weight_loader import load_model
+    from isocline_infer.models.weight_loader import load_model
     gc.collect()
     torch.cuda.empty_cache()
     torch.cuda.synchronize()
@@ -106,14 +106,14 @@ def main():
     a = p.parse_args()
     if not torch.cuda.is_available():
         raise RuntimeError("CUDA required")
-    for flag in ("NANOSERVE_NATIVE_RMSNORM", "NANOSERVE_FUSED_RESIDUAL_RMSNORM",
-                 "NANOSERVE_FUSED_SWIGLU", "NANOSERVE_NATIVE_PAGED_ATTENTION"):
+    for flag in ("ISOCLINE_INFER_NATIVE_RMSNORM", "ISOCLINE_INFER_FUSED_RESIDUAL_RMSNORM",
+                 "ISOCLINE_INFER_FUSED_SWIGLU", "ISOCLINE_INFER_NATIVE_PAGED_ATTENTION"):
         os.environ[flag] = "0"
-    os.environ["NANOSERVE_INT8_BACKEND"] = "reference"
+    os.environ["ISOCLINE_INFER_INT8_BACKEND"] = "reference"
     if a.model_path is None:
-        from nanoserve.server.config import ServerConfig
+        from isocline_infer.server.config import ServerConfig
         a.model_path = ServerConfig().model_path
-    from nanoserve.models.tokenizer import Tokenizer
+    from isocline_infer.models.tokenizer import Tokenizer
     tokenizer = Tokenizer(a.model_path)
     cal = [list(tokenizer.encode(s)) for s in CALIBRATION]
     prior = [list(tokenizer.encode(s)) for s in HOLDOUT]

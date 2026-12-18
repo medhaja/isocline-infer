@@ -2,8 +2,8 @@
 import pytest
 import torch
 
-from nanoserve.kernels.int4_tensor_tiled import forward,load_extension,TILES
-from nanoserve.models.int4_quantization import Int4Linear,quantize_groupwise_int4
+from isocline_infer.kernels.int4_tensor_tiled import forward,load_extension,TILES
+from isocline_infer.models.int4_quantization import Int4Linear,quantize_groupwise_int4
 
 pytestmark=pytest.mark.skipif(not torch.cuda.is_available(),reason="CUDA required")
 
@@ -134,7 +134,7 @@ def test_vector_partial_tile(tile,g,k):
 @pytest.mark.parametrize("tile",TILES)
 @torch.no_grad()
 def test_gptq_packed(tile):
-    from nanoserve.models.int4_gptq import group_gram,quantize_gptq_int4
+    from isocline_infer.models.int4_gptq import group_gram,quantize_gptq_int4
     k,n=136,67
     w=(torch.randn(n,k,device="cuda")/k**.5).half()
     z=torch.randn(40,k,device="cuda",dtype=torch.float16)

@@ -3,7 +3,7 @@
 **Hardware:** NVIDIA RTX 3060 Laptop GPU, 6 GB VRAM  
 **Model:** Qwen2.5-0.5B-Instruct  
 **Precision:** FP16  
-**Runtime:** NanoServe custom PyTorch transformer  
+**Runtime:** Isocline Infer custom PyTorch transformer  
 **Operating system:** Windows  
 **Batch size:** 1  
 **Input shape:** [1, 1]  
@@ -20,7 +20,7 @@ CUDA Graph replay achieved a 26.72× forward-pass speedup and a 96.26% reduction
 
 ### Interpretation
 
-The results indicate substantial eager execution and kernel submission overhead in the current NanoServe implementation. Capturing and replaying the transformer workload significantly reduces this overhead.
+The results indicate substantial eager execution and kernel submission overhead in the current Isocline Infer implementation. Capturing and replaying the transformer workload significantly reduces this overhead.
 
 ### Limitations
 

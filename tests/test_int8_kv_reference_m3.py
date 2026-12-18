@@ -1,8 +1,8 @@
 """Reference cache validation on CPU and CUDA; no changes to serving."""
 import pytest
 import torch
-from nanoserve.memory.int8_kv_layout import Int8KVLayout
-from nanoserve.memory.int8_kv_reference import (
+from isocline_infer.memory.int8_kv_layout import Int8KVLayout
+from isocline_infer.memory.int8_kv_reference import (
     Int8PagedKVStorage,quantize_vectors,dequantize_vectors,paged_slots,reference_gqa_decode)
 
 DEVICES=["cpu",pytest.param("cuda",marks=pytest.mark.skipif(not torch.cuda.is_available(),reason="CUDA required"))]

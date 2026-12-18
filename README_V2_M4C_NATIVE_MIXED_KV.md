@@ -1,4 +1,6 @@
-# NanoServe V2-M4C — native K8-G8 / affine V4-G16 paged KV
+# Isocline Infer V2-M4C — native K8-G8 / affine V4-G16 paged KV
+
+> Historical milestone notes. The current repository already includes these changes. Do not reapply the old patch-installation commands; original hash-bound installers are archived under `history/v2_pre_rebrand/patches/`.
 
 Requires V2-M4B. M4B selected k8g8_v4a16 after two 27-sample quality suites
 (max relative logit RMSE 8.41% and 5.58%; top1/top5 100% in both).
@@ -12,8 +14,8 @@ Specialized SM86-friendly CUDA extension:
   128 bytes per head/token = 96 MiB pool for Qwen2.5 0.5B with 1024x16 public
   tokens, vs 108 MiB INT8 G32 and 192 MiB FP16. Not end-to-end VRAM.
 
-Backend setting for NANOSERVE_KV_CACHE_DTYPE=k8g8_v4a16:
-NANOSERVE_MIXED_KV_DECODE=reference (default, M4B unchanged), native, or dense.
+Backend setting for ISOCLINE_INFER_KV_CACHE_DTYPE=k8g8_v4a16:
+ISOCLINE_INFER_MIXED_KV_DECODE=reference (default, M4B unchanged), native, or dense.
 Other formats and default FP16 unchanged. No automatic promotion based on
 standalone kernel speed.
 
@@ -23,7 +25,7 @@ From existing repository root after extraction and Windows CUDA env setup:
 ```powershell
 python .\apply_mixed_kv_m4c.py --check
 python .\apply_mixed_kv_m4c.py
-python -u -m nanoserve.kernels.mixed_kv_native
+python -u -m isocline_infer.kernels.mixed_kv_native
 python -m pytest tests/test_mixed_kv_native_m4c.py tests/test_mixed_kv_reference_m4b.py tests/test_packed_kv_reference_m4a.py tests/test_int8_kv_group_m3c.py -v
 python -u -m benchmarks.benchmark_mixed_kv_native_m4c
 python -u -m benchmarks.benchmark_mixed_kv_quality_m4c

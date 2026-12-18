@@ -1,9 +1,9 @@
 import torch
 import torch.nn.functional as F
 
-from nanoserve.models.weight_loader import load_model
-from nanoserve.models.tokenizer import Tokenizer
-from nanoserve.engine.prefix_executor import PrefixModelExecutor
+from isocline_infer.models.weight_loader import load_model
+from isocline_infer.models.tokenizer import Tokenizer
+from isocline_infer.engine.prefix_executor import PrefixModelExecutor
 
 
 def compare(actual, expected):

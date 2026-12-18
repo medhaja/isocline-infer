@@ -7,13 +7,13 @@ import statistics
 
 import torch
 import torch.nn.functional as F
-from nanoserve.models.quantization import Int8Linear
+from isocline_infer.models.quantization import Int8Linear
 
 
 @torch.inference_mode()
 def run_mode(path, mode, backend, cases, repeats, iterations):
-    from nanoserve.models.weight_loader import load_model
-    os.environ["NANOSERVE_INT8_BACKEND"]=backend
+    from isocline_infer.models.weight_loader import load_model
+    os.environ["ISOCLINE_INFER_INT8_BACKEND"]=backend
     gc.collect()
     torch.cuda.empty_cache()
     torch.cuda.synchronize()
@@ -75,12 +75,12 @@ def main():
     if not torch.cuda.is_available():
         raise RuntimeError("CUDA required")
     if a.model_path is None:
-        from nanoserve.server.config import ServerConfig
+        from isocline_infer.server.config import ServerConfig
         a.model_path=ServerConfig().model_path
     # Match existing standalone reference benchmark, avoiding unrelated kernel
     # differences. This is a new process; server settings remain unchanged.
-    for flag in ("NANOSERVE_NATIVE_RMSNORM","NANOSERVE_FUSED_RESIDUAL_RMSNORM",
-                 "NANOSERVE_FUSED_SWIGLU","NANOSERVE_NATIVE_PAGED_ATTENTION"):
+    for flag in ("ISOCLINE_INFER_NATIVE_RMSNORM","ISOCLINE_INFER_FUSED_RESIDUAL_RMSNORM",
+                 "ISOCLINE_INFER_FUSED_SWIGLU","ISOCLINE_INFER_NATIVE_PAGED_ATTENTION"):
         os.environ[flag]="0"
     cases=[(1,1),(2,1),(4,1),(8,1),(16,1),(1,16),(2,16)]
     fp,ft=run_mode(a.model_path,"fp16","reference",cases,a.repeats,a.iterations)

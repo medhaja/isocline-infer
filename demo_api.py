@@ -16,7 +16,7 @@ os.environ["TOKENIZERS_PARALLELISM"] = "false"
 def parse_args():
 
     parser = argparse.ArgumentParser(
-        description="NanoServe inference server"
+        description="Isocline Infer inference server"
     )
 
     parser.add_argument(
@@ -62,7 +62,7 @@ async def serve(args):
     import uvicorn
 
     config = uvicorn.Config(
-        app="nanoserve.server.app:app",
+        app="isocline_infer.server.app:app",
         host=args.host,
         port=args.port,
         workers=1,
@@ -145,7 +145,7 @@ def main():
     )
 
     print(
-        "\n========== NANOSERVE STARTUP =========="
+        "\n========== ISOCLINE_INFER STARTUP =========="
     )
 
     print("Python:", sys.version)

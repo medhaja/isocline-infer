@@ -12,8 +12,8 @@ import time
 
 import torch
 import torch.nn.functional as F
-from nanoserve.models.int4_quantization import Int4Linear
-from nanoserve.models.int4_native_model import (
+from isocline_infer.models.int4_quantization import Int4Linear
+from isocline_infer.models.int4_native_model import (
     NativeInt4Linear, enable_native_model_int4, prepare_int4_backend,
 )
 
@@ -81,18 +81,18 @@ def main():
     if a.repeats<1: p.error("positive repeats required")
     if not torch.cuda.is_available(): raise RuntimeError("CUDA required")
     if a.model_path is None:
-        from nanoserve.server.config import ServerConfig
+        from isocline_infer.server.config import ServerConfig
         a.model_path=ServerConfig().model_path
     # Existing model implementations may have independent native flags.
     # Isolate INT4 projection behavior, not paged/graph serving yet.
-    for flag in ("NANOSERVE_NATIVE_RMSNORM","NANOSERVE_FUSED_RESIDUAL_RMSNORM",
-                 "NANOSERVE_FUSED_SWIGLU","NANOSERVE_NATIVE_PAGED_ATTENTION"):
+    for flag in ("ISOCLINE_INFER_NATIVE_RMSNORM","ISOCLINE_INFER_FUSED_RESIDUAL_RMSNORM",
+                 "ISOCLINE_INFER_FUSED_SWIGLU","ISOCLINE_INFER_NATIVE_PAGED_ATTENTION"):
         os.environ[flag]="0"
-    os.environ["NANOSERVE_INT4_BACKEND"]="reference"
-    os.environ["NANOSERVE_INT4_GROUP_SIZE"]="64"
-    os.environ["NANOSERVE_INT8_BACKEND"]="reference"
-    from nanoserve.models.weight_loader import load_model
-    from nanoserve.models.tokenizer import Tokenizer
+    os.environ["ISOCLINE_INFER_INT4_BACKEND"]="reference"
+    os.environ["ISOCLINE_INFER_INT4_GROUP_SIZE"]="64"
+    os.environ["ISOCLINE_INFER_INT8_BACKEND"]="reference"
+    from isocline_infer.models.weight_loader import load_model
+    from isocline_infer.models.tokenizer import Tokenizer
     tokenizer=Tokenizer(a.model_path)
     source=list(tokenizer.encode("GPU inference engines use batching, cache reuse and efficient matrix operations to generate text. "))
     if not source: raise RuntimeError("No tokenizer input")

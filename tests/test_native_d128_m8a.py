@@ -37,7 +37,7 @@ def fixture(rows,width,heads,kv,scale=1.):
 @pytest.fixture(scope="module")
 def kernel():
     if not torch.cuda.is_available():pytest.skip("CUDA required")
-    from nanoserve.kernels.native_paged_attention_d128 import load_extension
+    from isocline_infer.kernels.native_paged_attention_d128 import load_extension
     torch.backends.cuda.matmul.allow_tf32=False
     return load_extension()
 
@@ -109,9 +109,9 @@ def test_graph_replay_changes_metadata(kernel):
 
 
 def test_dispatch_cpu_fallback(monkeypatch):
-    from nanoserve.models import native_decode as nd
-    monkeypatch.setenv("NANOSERVE_ATTENTION_PRECISION","fp32")
-    monkeypatch.setenv("NANOSERVE_NATIVE_PAGED_ATTENTION_D128","1")
+    from isocline_infer.models import native_decode as nd
+    monkeypatch.setenv("ISOCLINE_INFER_ATTENTION_PRECISION","fp32")
+    monkeypatch.setenv("ISOCLINE_INFER_NATIVE_PAGED_ATTENTION_D128","1")
     monkeypatch.setattr(nd,"vectorized_decode_attention",lambda *a:"fallback")
     q=torch.zeros(1,12,1,128,dtype=torch.float16)
     assert nd.decode_attention(q,None,0,(torch.zeros(1,dtype=torch.long),torch.ones(1,1,dtype=torch.bool)))=="fallback"
@@ -119,16 +119,16 @@ def test_dispatch_cpu_fallback(monkeypatch):
 
 @torch.inference_mode()
 def test_dispatch_policy(kernel,monkeypatch):
-    from nanoserve.models import native_decode as nd
+    from isocline_infer.models import native_decode as nd
     q,k,v,slots,valid=fixture(2,128,12,2)
     cache=SimpleNamespace(keys=k[None],values=v[None],kv_format="fp16")
     monkeypatch.setattr(nd,"_D128",kernel)
     monkeypatch.setattr(nd,"vectorized_decode_attention",lambda *args:"fallback")
     monkeypatch.setattr(nd,"NATIVE_PAGED_ATTENTION_ENABLED",False)
-    monkeypatch.setenv("NANOSERVE_ATTENTION_PRECISION","fp32")
-    monkeypatch.setenv("NANOSERVE_NATIVE_PAGED_ATTENTION_D128","0")
+    monkeypatch.setenv("ISOCLINE_INFER_ATTENTION_PRECISION","fp32")
+    monkeypatch.setenv("ISOCLINE_INFER_NATIVE_PAGED_ATTENTION_D128","0")
     assert nd.decode_attention(q,cache,0,(slots,valid))=="fallback"
-    monkeypatch.setenv("NANOSERVE_NATIVE_PAGED_ATTENTION_D128","1")
+    monkeypatch.setenv("ISOCLINE_INFER_NATIVE_PAGED_ATTENTION_D128","1")
     count=nd.d128_dispatch_calls()
     out=nd.decode_attention(q,cache,0,(slots,valid))
     assert nd.d128_dispatch_calls()==count+1
@@ -136,26 +136,26 @@ def test_dispatch_policy(kernel,monkeypatch):
     cache.kv_format="packed_kv"
     assert nd.decode_attention(q,cache,0,(slots,valid))=="fallback"
     cache.kv_format="fp16"
-    monkeypatch.setenv("NANOSERVE_ATTENTION_PRECISION","legacy")
+    monkeypatch.setenv("ISOCLINE_INFER_ATTENTION_PRECISION","legacy")
     assert nd.decode_attention(q,cache,0,(slots,valid))=="fallback"
 
 
 @torch.inference_mode()
 def test_model_graph_integration(kernel,monkeypatch):
-    from nanoserve.config import ModelConfig
-    from nanoserve.models.qwen import QwenForCausalLM
-    from nanoserve.models import native_decode as nd
-    from nanoserve.engine.batch_executor import BatchedModelExecutor
-    from nanoserve.engine.batch import BatchItem
+    from isocline_infer.config import ModelConfig
+    from isocline_infer.models.qwen import QwenForCausalLM
+    from isocline_infer.models import native_decode as nd
+    from isocline_infer.engine.batch_executor import BatchedModelExecutor
+    from isocline_infer.engine.batch import BatchItem
     monkeypatch.setattr(nd,"_D128",kernel)
-    for k,v in dict(NANOSERVE_ATTENTION_PRECISION="fp32",NANOSERVE_KV_CACHE_DTYPE="fp16",
-                    NANOSERVE_BATCHED_GRAPH="1",NANOSERVE_PADDED_GRAPH="1",
-                    NANOSERVE_GRAPH_GREEDY="1",NANOSERVE_REUSE_GRAPH_METADATA="1",
-                    NANOSERVE_VECTORIZED_DECODE="1",NANOSERVE_MAX_DECODE_GRAPHS="4",
-                    NANOSERVE_GRAPH_MAX_CONTEXT="2048",NANOSERVE_LONG_GRAPH_MAX_BATCH="4",
-                    NANOSERVE_MAX_CONTEXT_PADDING_RATIO="2",NANOSERVE_PREFILL_ATTENTION="reference",
-                    NANOSERVE_NATIVE_PAGED_ATTENTION="0",NANOSERVE_NATIVE_RMSNORM="0",
-                    NANOSERVE_FUSED_RESIDUAL_RMSNORM="0",NANOSERVE_FUSED_SWIGLU="0").items():
+    for k,v in dict(ISOCLINE_INFER_ATTENTION_PRECISION="fp32",ISOCLINE_INFER_KV_CACHE_DTYPE="fp16",
+                    ISOCLINE_INFER_BATCHED_GRAPH="1",ISOCLINE_INFER_PADDED_GRAPH="1",
+                    ISOCLINE_INFER_GRAPH_GREEDY="1",ISOCLINE_INFER_REUSE_GRAPH_METADATA="1",
+                    ISOCLINE_INFER_VECTORIZED_DECODE="1",ISOCLINE_INFER_MAX_DECODE_GRAPHS="4",
+                    ISOCLINE_INFER_GRAPH_MAX_CONTEXT="2048",ISOCLINE_INFER_LONG_GRAPH_MAX_BATCH="4",
+                    ISOCLINE_INFER_MAX_CONTEXT_PADDING_RATIO="2",ISOCLINE_INFER_PREFILL_ATTENTION="reference",
+                    ISOCLINE_INFER_NATIVE_PAGED_ATTENTION="0",ISOCLINE_INFER_NATIVE_RMSNORM="0",
+                    ISOCLINE_INFER_FUSED_RESIDUAL_RMSNORM="0",ISOCLINE_INFER_FUSED_SWIGLU="0").items():
         monkeypatch.setenv(k,v)
     torch.manual_seed(2028)
     cfg=ModelConfig(vocab_size=128,hidden_size=512,intermediate_size=768,
@@ -180,11 +180,11 @@ def test_model_graph_integration(kernel,monkeypatch):
             for s in states:ex.release_request(s)
             ex.clear_prefix_cache();ex.cache.allocator.check_invariants()
             assert ex.cache.allocator.num_free==ex.cache.num_blocks
-    monkeypatch.setenv("NANOSERVE_NATIVE_PAGED_ATTENTION_D128","0")
+    monkeypatch.setenv("ISOCLINE_INFER_NATIVE_PAGED_ATTENTION_D128","0")
     ref_ex=BatchedModelExecutor(model,num_blocks=224,block_size=16)
     ref=run(ref_ex)
     del ref_ex
-    monkeypatch.setenv("NANOSERVE_NATIVE_PAGED_ATTENTION_D128","1")
+    monkeypatch.setenv("ISOCLINE_INFER_NATIVE_PAGED_ATTENTION_D128","1")
     ex=BatchedModelExecutor(model,num_blocks=224,block_size=16)
     before=nd.d128_dispatch_calls()
     first=run(ex)

@@ -1,22 +1,22 @@
 import time
 
-from nanoserve.models.weight_loader import load_model
+from isocline_infer.models.weight_loader import load_model
 
-from nanoserve.models.tokenizer import Tokenizer
+from isocline_infer.models.tokenizer import Tokenizer
 
-from nanoserve.engine.batch_executor import (
+from isocline_infer.engine.batch_executor import (
     BatchedModelExecutor
 )
 
-from nanoserve.engine.scheduler import (
+from isocline_infer.engine.scheduler import (
     ContinuousBatchingScheduler
 )
 
-from nanoserve.engine.scheduler_config import (
+from isocline_infer.engine.scheduler_config import (
     SchedulerConfig
 )
 
-from nanoserve.engine.request import InferenceRequest
+from isocline_infer.engine.request import InferenceRequest
 
 
 def benchmark(model, tokenizer, blocks):

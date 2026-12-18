@@ -1,7 +1,7 @@
 import pytest
 import torch
 import torch.nn.functional as F
-from nanoserve.kernels.fused_swiglu import load_extension
+from isocline_infer.kernels.fused_swiglu import load_extension
 
 pytestmark = pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA required")
 

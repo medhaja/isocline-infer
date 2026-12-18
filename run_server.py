@@ -8,7 +8,7 @@ import sys
 def parse_args():
 
     parser = argparse.ArgumentParser(
-        description="NanoServe inference server"
+        description="Isocline Infer inference server"
     )
 
     parser.add_argument(
@@ -99,7 +99,7 @@ def configure_runtime(args):
     inter_threads = torch.get_num_interop_threads()
 
     print(
-        "\n========== NANOSERVE RUNTIME ==========",
+        "\n========== ISOCLINE_INFER RUNTIME ==========",
         flush=True
     )
 
@@ -203,7 +203,7 @@ async def serve(args):
     )
 
     config = uvicorn.Config(
-        app="nanoserve.server.app:app",
+        app="isocline_infer.server.app:app",
         host=args.host,
         port=args.port,
         workers=1,

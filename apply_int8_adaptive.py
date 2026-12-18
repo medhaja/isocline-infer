@@ -6,8 +6,8 @@ from pathlib import Path
 import shutil
 import tempfile
 
-TARGET = Path("nanoserve/models/quantization.py")
-MARKER = "# NANOSERVE_ADAPTIVE_INT8_V1"
+TARGET = Path("isocline_infer/models/quantization.py")
+MARKER = "# ISOCLINE_INFER_ADAPTIVE_INT8_V1"
 EDITS = [
     (
         "from dataclasses import dataclass\n",
@@ -17,13 +17,13 @@ EDITS = [
         "    def __init__(self, qweight, scales, bias=None):\n        super().__init__()\n",
         "    def __init__(self, qweight, scales, bias=None, *, backend=\"reference\"):\n"
         "        super().__init__()\n"
-        "        # NANOSERVE_ADAPTIVE_INT8_V1\n"
+        "        # ISOCLINE_INFER_ADAPTIVE_INT8_V1\n"
         "        if backend not in (\"reference\", \"adaptive\"):\n"
         "            raise ValueError(\"Unsupported INT8 backend\")\n"
         "        self.int8_backend = \"reference\"\n"
         "        self._native_device = None\n"
         "        if backend == \"adaptive\" and qweight.is_cuda:\n"
-        "            from nanoserve.kernels.int8_dispatch import prepare_adaptive\n"
+        "            from isocline_infer.kernels.int8_dispatch import prepare_adaptive\n"
         "            if prepare_adaptive(qweight.device.index):\n"
         "                self.int8_backend = \"adaptive\"\n"
         "                self._native_device = qweight.device\n"
@@ -39,7 +39,7 @@ EDITS = [
     (
         "        weight = self.dequantize(x.dtype)\n",
         "        if self.int8_backend == \"adaptive\" and x.device == self._native_device:\n"
-        "            from nanoserve.kernels.int8_dispatch import dispatch_native\n"
+        "            from isocline_infer.kernels.int8_dispatch import dispatch_native\n"
         "            result = dispatch_native(x, self.qweight, self.scales, self.bias)\n"
         "            if result is not None:\n"
         "                return result\n"
@@ -47,7 +47,7 @@ EDITS = [
     ),
     (
         "    count = elements = before = after = 0\n",
-        "    backend = os.environ.get(\"NANOSERVE_INT8_BACKEND\", \"reference\")\n"
+        "    backend = os.environ.get(\"ISOCLINE_INFER_INT8_BACKEND\", \"reference\")\n"
         "    if backend not in (\"reference\", \"adaptive\"):\n"
         "        raise ValueError(f\"Unsupported INT8 backend: {backend!r}\")\n"
         "    count = elements = before = after = 0\n"
@@ -60,7 +60,7 @@ EDITS = [
         "    return QuantizationReport(count, elements, before, after)\n",
         "    active = sum(isinstance(m, Int8Linear) and m.int8_backend == \"adaptive\"\n"
         "                 for m in model.modules())\n"
-        "    print(f\"[NanoServe] INT8 backend requested: {backend}; adaptive modules: {active}/{count}\", flush=True)\n"
+        "    print(f\"[Isocline Infer] INT8 backend requested: {backend}; adaptive modules: {active}/{count}\", flush=True)\n"
         "    return QuantizationReport(count, elements, before, after)\n"
     )
 ]

@@ -2,11 +2,11 @@
 import argparse,json,math
 import torch
 from benchmarks.benchmark_int4_gemm_splitk import measure
-from nanoserve.config import ModelConfig
-from nanoserve.memory.paged_cache import PagedKVCache
-from nanoserve.memory.int8_paged_cache import Int8PagedKVCache
-from nanoserve.memory.int8_group_paged_cache import GroupInt8PagedKVCache
-from nanoserve.models.paged_attention import vectorized_decode_attention
+from isocline_infer.config import ModelConfig
+from isocline_infer.memory.paged_cache import PagedKVCache
+from isocline_infer.memory.int8_paged_cache import Int8PagedKVCache
+from isocline_infer.memory.int8_group_paged_cache import GroupInt8PagedKVCache
+from isocline_infer.models.paged_attention import vectorized_decode_attention
 
 def emit(**r):print(json.dumps(r,allow_nan=False),flush=True)
 

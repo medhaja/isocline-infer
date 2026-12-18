@@ -29,21 +29,21 @@ def sample():
 
 class TestReleaseServing(unittest.TestCase):
     def test_env(self):
-        base={"NANOSERVE_QUANTIZED_CHECKPOINT":"stale","NANOSERVE_MIXED_POLICY":"stale",
+        base={"ISOCLINE_INFER_QUANTIZED_CHECKPOINT":"stale","ISOCLINE_INFER_MIXED_POLICY":"stale",
               "CUDA_LAUNCH_BLOCKING":"1"}
         for mode in MODES:
             e=release_env(base,mode,"profile.json","checkpoints")
             self.assertNotIn("CUDA_LAUNCH_BLOCKING",e)
-            self.assertNotIn("NANOSERVE_MIXED_POLICY",e)
-            self.assertEqual(e["NANOSERVE_INT4_GROUP_SIZE"],"64")
+            self.assertNotIn("ISOCLINE_INFER_MIXED_POLICY",e)
+            self.assertEqual(e["ISOCLINE_INFER_INT4_GROUP_SIZE"],"64")
             if mode in ("fp16","int8","int4"):
-                self.assertNotIn("NANOSERVE_QUANTIZED_CHECKPOINT",e)
-                self.assertEqual(e["NANOSERVE_WEIGHT_QUANTIZATION"],mode)
+                self.assertNotIn("ISOCLINE_INFER_QUANTIZED_CHECKPOINT",e)
+                self.assertEqual(e["ISOCLINE_INFER_WEIGHT_QUANTIZATION"],mode)
             else:
-                self.assertEqual(e["NANOSERVE_WEIGHT_QUANTIZATION"],"checkpoint")
-                self.assertEqual(Path(e["NANOSERVE_QUANTIZED_CHECKPOINT"]).name,mode)
-                self.assertEqual(e["NANOSERVE_INT4_BACKEND"],"adaptive")
-                self.assertEqual(e["NANOSERVE_INT8_BACKEND"],"adaptive")
+                self.assertEqual(e["ISOCLINE_INFER_WEIGHT_QUANTIZATION"],"checkpoint")
+                self.assertEqual(Path(e["ISOCLINE_INFER_QUANTIZED_CHECKPOINT"]).name,mode)
+                self.assertEqual(e["ISOCLINE_INFER_INT4_BACKEND"],"adaptive")
+                self.assertEqual(e["ISOCLINE_INFER_INT8_BACKEND"],"adaptive")
 
     def test_startup(self):
         verify_startup("Packed checkpoint: gptq_block; INT4=168, INT8=0, FP16=0\n"

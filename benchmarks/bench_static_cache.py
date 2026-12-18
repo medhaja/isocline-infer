@@ -5,9 +5,9 @@ import statistics
 
 import torch
 
-from nanoserve.models.weight_loader import load_model
-from nanoserve.engine.executor import ModelExecutor
-from nanoserve.engine.static_executor import StaticModelExecutor
+from isocline_infer.models.weight_loader import load_model
+from isocline_infer.engine.executor import ModelExecutor
+from isocline_infer.engine.static_executor import StaticModelExecutor
 
 
 PROMPT_LENGTHS = [

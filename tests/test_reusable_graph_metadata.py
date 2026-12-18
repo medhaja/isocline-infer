@@ -1,8 +1,8 @@
 import pytest
 import torch
 from types import SimpleNamespace
-from nanoserve.engine.batch import BatchSegment, PackedBatch
-from nanoserve.engine.batched_graph import (BatchedDecodeGraphs, prepare_padded_batch,
+from isocline_infer.engine.batch import BatchSegment, PackedBatch
+from isocline_infer.engine.batched_graph import (BatchedDecodeGraphs, prepare_padded_batch,
                                             update_static_metadata)
 
 
@@ -20,8 +20,8 @@ def batch(lengths, offset, device):
 @pytest.mark.parametrize('device',['cpu',pytest.param('cuda',marks=pytest.mark.skipif(not torch.cuda.is_available(),reason='CUDA required'))])
 @pytest.mark.parametrize('size,width',[(1,64),(4,128),(8,512),(32,512)])
 def test_inplace_metadata(monkeypatch,device,size,width):
-    monkeypatch.setenv('NANOSERVE_PADDED_GRAPH','0')
-    monkeypatch.setenv('NANOSERVE_REUSE_GRAPH_METADATA','1')
+    monkeypatch.setenv('ISOCLINE_INFER_PADDED_GRAPH','0')
+    monkeypatch.setenv('ISOCLINE_INFER_REUSE_GRAPH_METADATA','1')
     g=BatchedDecodeGraphs(None,SimpleNamespace(graph_scratch_slots=0,bytes_per_token=1),device)
     scratch=torch.arange(50000,50032,device=device)
     first=batch([width]*size,10,device)

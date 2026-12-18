@@ -1,15 +1,15 @@
 
 import time
 
-from nanoserve.models.weight_loader import load_model
+from isocline_infer.models.weight_loader import load_model
 
-from nanoserve.models.tokenizer import Tokenizer
+from isocline_infer.models.tokenizer import Tokenizer
 
-from nanoserve.engine.paged_executor import (
+from isocline_infer.engine.paged_executor import (
     PagedModelExecutor
 )
 
-from nanoserve.engine.paged_generator import (
+from isocline_infer.engine.paged_generator import (
     PagedGenerator,
     GenerationRequest
 )

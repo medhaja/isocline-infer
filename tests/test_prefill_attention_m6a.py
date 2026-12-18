@@ -1,8 +1,8 @@
 import pytest
 import torch
 
-from nanoserve.models.paged_attention import grouped_attention
-from nanoserve.models.prefill_attention import (
+from isocline_infer.models.paged_attention import grouped_attention
+from isocline_infer.models.prefill_attention import (
     prefill_attention, tiled_prefill_attention, prefill_stats, reset_prefill_stats,
 )
 
@@ -38,10 +38,10 @@ def test_no_future_leak(mode):
 
 
 def test_default_and_single_token_unchanged(monkeypatch):
-    monkeypatch.delenv("NANOSERVE_PREFILL_ATTENTION",raising=False)
+    monkeypatch.delenv("ISOCLINE_INFER_PREFILL_ATTENTION",raising=False)
     q,k,v = inputs(7,12)
     assert torch.equal(prefill_attention(q,k,v),grouped_attention(q,k,v))
-    monkeypatch.setenv("NANOSERVE_PREFILL_ATTENTION","auto")
+    monkeypatch.setenv("ISOCLINE_INFER_PREFILL_ATTENTION","auto")
     q,k,v = inputs(1,12)
     reset_prefill_stats(clear_choices=True)
     assert torch.equal(prefill_attention(q,k,v),grouped_attention(q,k,v))
@@ -81,15 +81,15 @@ def test_gpu_attention(q_len,k_len,mode):
 @pytest.mark.parametrize("kv", ["fp16","int8_g32","k8g8_v4a16"])
 @torch.inference_mode()
 def test_packed_ragged_chunk_and_decode(monkeypatch,kv):
-    from nanoserve.config import ModelConfig
-    from nanoserve.engine.batch import BatchItem
-    from nanoserve.engine.batch_executor import BatchedModelExecutor
-    from nanoserve.models.qwen import QwenForCausalLM
-    monkeypatch.setenv("NANOSERVE_KV_CACHE_DTYPE",kv)
-    monkeypatch.setenv("NANOSERVE_INT8_KV_DECODE","native")
-    monkeypatch.setenv("NANOSERVE_MIXED_KV_DECODE","native")
-    monkeypatch.setenv("NANOSERVE_BATCHED_GRAPH","0")
-    monkeypatch.setenv("NANOSERVE_VECTORIZED_DECODE","1")
+    from isocline_infer.config import ModelConfig
+    from isocline_infer.engine.batch import BatchItem
+    from isocline_infer.engine.batch_executor import BatchedModelExecutor
+    from isocline_infer.models.qwen import QwenForCausalLM
+    monkeypatch.setenv("ISOCLINE_INFER_KV_CACHE_DTYPE",kv)
+    monkeypatch.setenv("ISOCLINE_INFER_INT8_KV_DECODE","native")
+    monkeypatch.setenv("ISOCLINE_INFER_MIXED_KV_DECODE","native")
+    monkeypatch.setenv("ISOCLINE_INFER_BATCHED_GRAPH","0")
+    monkeypatch.setenv("ISOCLINE_INFER_VECTORIZED_DECODE","1")
     torch.manual_seed(618)
     cfg=ModelConfig(vocab_size=256,hidden_size=256,intermediate_size=384,
                     num_hidden_layers=2,num_attention_heads=4,num_key_value_heads=2,
@@ -97,7 +97,7 @@ def test_packed_ragged_chunk_and_decode(monkeypatch,kv):
     model=QwenForCausalLM(cfg).cuda().half().eval().requires_grad_(False)
     ex=BatchedModelExecutor(model,num_blocks=64,block_size=16)
     def run(mode):
-        monkeypatch.setenv("NANOSERVE_PREFILL_ATTENTION",mode)
+        monkeypatch.setenv("ISOCLINE_INFER_PREFILL_ATTENTION",mode)
         a,b,c=(ex.create_request(i) for i in ("a","b","c"))
         outputs=[]
         try:

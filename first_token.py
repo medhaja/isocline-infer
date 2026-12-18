@@ -1,8 +1,8 @@
 
 import torch
 
-from nanoserve.models.weight_loader import load_model
-from nanoserve.models.tokenizer import Tokenizer
+from isocline_infer.models.weight_loader import load_model
+from isocline_infer.models.tokenizer import Tokenizer
 
 
 model_path = "models/qwen-0.5b"

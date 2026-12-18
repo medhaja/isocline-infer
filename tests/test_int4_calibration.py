@@ -1,8 +1,8 @@
 import pytest
 import torch
 
-from nanoserve.models.int4_quantization import Int4Linear, quantize_groupwise_int4, unpack_int4
-from nanoserve.models.int4_calibration import quantize_calibrated_int4
+from isocline_infer.models.int4_quantization import Int4Linear, quantize_groupwise_int4, unpack_int4
+from isocline_infer.models.int4_calibration import quantize_calibrated_int4
 
 
 @pytest.mark.parametrize("group", [32, 64, 128])

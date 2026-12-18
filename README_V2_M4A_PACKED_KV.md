@@ -1,11 +1,13 @@
-# NanoServe V2-M4A — packed INT4/mixed KV reference
+# Isocline Infer V2-M4A — packed INT4/mixed KV reference
+
+> Historical milestone notes. The current repository already includes these changes. Do not reapply the old patch-installation commands; original hash-bound installers are archived under `history/v2_pre_rebrand/patches/`.
 
 Requires the validated V2-M3C installation. Adds a PyTorch reference data plane with
 actual two-nibbles-per-byte storage, independent FP32 per-group K/V scales, prefix
 copy-on-write, normal decode integration and CUDA Graph compatible fixed-shape
 operations. No new CUDA extension; no weight-quantization changes.
 
-| Opt-in NANOSERVE_KV_CACHE_DTYPE | K/V | Group | KV pool (MiB)* | Saving vs FP16 |
+| Opt-in ISOCLINE_INFER_KV_CACHE_DTYPE | K/V | Group | KV pool (MiB)* | Saving vs FP16 |
 |---|---:|---:|---:|---:|
 | fp16 | 16/16 | — | 192 | 0% |
 | int8_g32 (prior M3C native) | 8/8 | 32 | 108 | 43.75% |
@@ -19,7 +21,7 @@ temporary tensors, weights, allocator overhead or CUDA Graph memory. Reference p
 can be substantially slower than fused FP16/INT8 kernels; these are capacity
 calculations, not measured end-to-end VRAM savings.
 
-## Validation (PowerShell from NanoServe project root)
+## Validation (PowerShell from Isocline Infer project root)
 
 After extracting this ZIP into the existing repository, use the guarded installer:
 ```powershell

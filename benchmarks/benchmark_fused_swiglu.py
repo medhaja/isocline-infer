@@ -2,7 +2,7 @@
 import statistics
 import torch
 import torch.nn.functional as F
-from nanoserve.kernels.fused_swiglu import load_extension
+from isocline_infer.kernels.fused_swiglu import load_extension
 
 OPS = 128
 WARMUP = 30

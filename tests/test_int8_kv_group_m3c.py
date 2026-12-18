@@ -1,11 +1,11 @@
 import pytest
 import torch
-from nanoserve.config import ModelConfig
-from nanoserve.memory.int8_paged_cache import create_paged_cache
-from nanoserve.memory.int8_group_paged_cache import GroupInt8PagedKVCache
-from nanoserve.memory.prefix_cache import PrefixCache
-from nanoserve.memory.int8_kv_reference import reference_gqa_decode
-from nanoserve.models.paged_attention import vectorized_decode_attention
+from isocline_infer.config import ModelConfig
+from isocline_infer.memory.int8_paged_cache import create_paged_cache
+from isocline_infer.memory.int8_group_paged_cache import GroupInt8PagedKVCache
+from isocline_infer.memory.prefix_cache import PrefixCache
+from isocline_infer.memory.int8_kv_reference import reference_gqa_decode
+from isocline_infer.models.paged_attention import vectorized_decode_attention
 
 pytestmark=pytest.mark.skipif(not torch.cuda.is_available(),reason="CUDA required")
 def cfg(layers=1):return ModelConfig(num_hidden_layers=layers)
@@ -106,8 +106,8 @@ def test_graph(group,backend):
 @pytest.mark.parametrize("group",[32,16])
 @torch.no_grad()
 def test_factory_memory_and_cow(group,monkeypatch):
-    monkeypatch.setenv("NANOSERVE_KV_CACHE_DTYPE",f"int8_g{group}")
-    monkeypatch.setenv("NANOSERVE_INT8_KV_DECODE","native")
+    monkeypatch.setenv("ISOCLINE_INFER_KV_CACHE_DTYPE",f"int8_g{group}")
+    monkeypatch.setenv("ISOCLINE_INFER_INT8_KV_DECODE","native")
     c=create_paged_cache(cfg(2),8,16,"cuda")
     assert isinstance(c,GroupInt8PagedKVCache)
     assert c.memory_bytes==c._storage.memory_bytes

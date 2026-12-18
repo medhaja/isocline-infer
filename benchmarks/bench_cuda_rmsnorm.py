@@ -1,7 +1,7 @@
 """Compare warmed eager and captured RMSNorm using CUDA events."""
 import statistics
 import torch
-from nanoserve.models.normalization import RMSNorm
+from isocline_infer.models.normalization import RMSNorm
 
 
 @torch.inference_mode()

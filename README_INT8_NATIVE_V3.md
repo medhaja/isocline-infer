@@ -1,4 +1,6 @@
-# NanoServe W8A16 Split-K GEMM V3
+# Isocline Infer W8A16 Split-K GEMM V3
+
+> Historical milestone notes. The current repository already includes these changes. Do not reapply the old patch-installation commands; original hash-bound installers are archived under `history/v2_pre_rebrand/patches/`.
 
 Experimental standalone CUDA kernel. Requires the existing INT8 reference, native GEMV V1 and WMMA GEMM V2 patches. All six files have new names; existing model code, files, and dispatch remain unchanged.
 
@@ -15,11 +17,11 @@ Experimental standalone CUDA kernel. Requires the existing INT8 reference, nativ
 
 ## Install/run
 
-Extract the archive into the repository root. In the working NanoServe PowerShell, use the environment script that restored the regression:
+Extract the archive into the repository root. In the working Isocline Infer PowerShell, use the environment script that restored the regression:
 
 ```powershell
 . .\setup_env.ps1
-python -m nanoserve.kernels.int8_gemm_splitk
+python -m isocline_infer.kernels.int8_gemm_splitk
 cmd.exe /d /c "python -m pytest tests/test_int8_gemm_splitk.py -v 2>&1" | Tee-Object -FilePath int8_native_v3_tests.log
 cmd.exe /d /c "python -u -m benchmarks.benchmark_int8_gemm_splitk 2>&1" | Tee-Object -FilePath int8_native_v3_benchmark.log
 ```
