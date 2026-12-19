@@ -3,6 +3,7 @@ import math
 
 import torch
 from torch import nn
+import torch.nn.functional as F
 
 from isocline_infer.models.rope import (
     RotaryEmbedding,
@@ -144,12 +145,83 @@ class Attention(nn.Module):
             bias=False
         )
 
+        # Experimental FP16 inference-only packed storage. The original
+        # named Linear parameters remain views into this allocation.
+        self.register_buffer("_packed_qkv_weight", None, persistent=False)
+        self.register_buffer("_packed_qkv_bias", None, persistent=False)
+
         self.rope = RotaryEmbedding(
             self.head_dim,
             base=rope_base
         )
 
     
+    # SM86 Qwen2.5-0.5B roofline showed wins at these exact row counts.
+    # Other rows deliberately retain the original GEMMs, including M=128/1024.
+    PACKED_QKV_ROWS = frozenset((1, 8, 32, 512, 4096))
+
+    def pack_qkv(self):
+        """Pack once before graph capture; preserve checkpoint names/storage.
+
+        Replacing Parameters is intentional: this path is for a frozen
+        inference model, not a live training model or optimizer.
+        """
+        modules = (self.q_proj, self.k_proj, self.v_proj)
+        if self.training or any(type(m) is not nn.Linear or m.bias is None
+                                for m in modules):
+            raise ValueError("Packed QKV requires frozen ordinary Linear modules")
+        params = [p for m in modules for p in (m.weight, m.bias)]
+        if any(p.requires_grad or p.is_meta or p.dtype != torch.float16
+               or p.device != params[0].device for p in params):
+            raise ValueError("Packed QKV requires materialized frozen FP16 weights")
+        widths = tuple(m.out_features for m in modules)
+        if self.hidden_size != 896 or widths != (896, 128, 128):
+            raise ValueError("Packed QKV profile is qualified only for Qwen2.5-0.5B geometry")
+        with torch.inference_mode(False), torch.no_grad():
+            w = torch.cat([m.weight for m in modules], dim=0)
+            b = torch.cat([m.bias for m in modules], dim=0)
+            for m, weight, bias in zip(modules, w.split(widths), b.split(widths)):
+                m.weight = nn.Parameter(weight, requires_grad=False)
+                m.bias = nn.Parameter(bias, requires_grad=False)
+            self._packed_qkv_weight = w
+            self._packed_qkv_bias = b
+
+    def _packed_qkv_aliases_valid(self):
+        # A device/dtype conversion or load_state_dict(assign=True) can
+        # replace parameters. Never use a stale packed copy in that case.
+        w, b = self._packed_qkv_weight, self._packed_qkv_bias
+        if w is None or b is None:
+            return False
+        offset = 0
+        for m in (self.q_proj, self.k_proj, self.v_proj):
+            if type(m) is not nn.Linear or m.bias is None:
+                return False
+            for original, packed, start in (
+                    (m.weight, w, offset*self.hidden_size),
+                    (m.bias, b, offset)):
+                if (original.device != packed.device or original.dtype != packed.dtype
+                        or not original.is_contiguous() or original.requires_grad
+                        or original.data_ptr() != packed.data_ptr()+start*packed.element_size()):
+                    return False
+            offset += m.out_features
+        return True
+
+    def _use_packed_qkv(self, x):
+        w = self._packed_qkv_weight
+        return (w is not None and not self.training and not torch.is_grad_enabled()
+                and x.is_cuda and x.dtype == torch.float16 and x.device == w.device
+                and x.shape[-1] == self.hidden_size
+                and x.numel()//self.hidden_size in self.PACKED_QKV_ROWS
+                and self._packed_qkv_aliases_valid())
+
+    def _project_qkv(self, x):
+        if self._use_packed_qkv(x):
+            packed = F.linear(x, self._packed_qkv_weight, self._packed_qkv_bias)
+            # Downstream code reshapes head dimensions and may materialize
+            # views as needed. No split copy here.
+            return packed.split((896, 128, 128), dim=-1)
+        return self.q_proj(x), self.k_proj(x), self.v_proj(x)
+
     def forward(
         self,
         x,
@@ -176,9 +248,7 @@ class Attention(nn.Module):
             ).expand(batch, -1)
 
         # Compute Q, K and V for NEW tokens only.
-        q = self.q_proj(x)
-        k = self.k_proj(x)
-        v = self.v_proj(x)
+        q, k, v = self._project_qkv(x)
 
         q = q.reshape(
             batch,
@@ -274,11 +344,7 @@ class Attention(nn.Module):
         ).expand(batch, -1)
 
         # Compute projections for new tokens.
-        q = self.q_proj(x)
-
-        k = self.k_proj(x)
-
-        v = self.v_proj(x)
+        q, k, v = self._project_qkv(x)
 
         q = q.reshape(
             batch,
@@ -396,11 +462,7 @@ class Attention(nn.Module):
             0
         ).expand(batch, -1)
 
-        q = self.q_proj(x)
-
-        k = self.k_proj(x)
-
-        v = self.v_proj(x)
+        q, k, v = self._project_qkv(x)
 
         q = q.reshape(
             batch,
@@ -489,11 +551,7 @@ class Attention(nn.Module):
         _, num_tokens, _ = x.shape
 
         # One projection operation per packed batch.
-        q = self.q_proj(x)
-
-        k = self.k_proj(x)
-
-        v = self.v_proj(x)
+        q, k, v = self._project_qkv(x)
 
         q = q.reshape(
             1,
