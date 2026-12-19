@@ -324,3 +324,78 @@ synchronization wait, commit and stats. Sync wait does not alone equal
 GPU kernel duration and host replay submission is not GPU execution time.
 Use a separate GPU trace if the next experiment requires attribution.
 The scheduler implementation and production defaults are unchanged.
+
+### Owner-run scheduler budget results (December 20, 2026)
+
+Commit `94382ede86924d725b19951560d395d71384fdcc`; archive SHA-256
+`c2cb26ddb28a0e309133fd90dbfdbc28371d71a8e4073c5cb6109240d46ee053`.
+All six profiles completed 256 measured requests and 106 warmups each;
+separate instrumented diagnostic also completed. Same original manifest
+digest for all measured profiles; all six verify 1024x16 slots, no
+preemptions; raw wave counter deltas and comparison match recomputation.
+
+| Scheduler budget | C1 TPS | C4 TPS | C16 TPS | C32 TPS | GPU sampled peak MiB |
+|---:|---:|---:|---:|---:|---:|
+| 256 before | 144.18 | 296.31 | 524.97 | 501.34 | 1801 |
+| 512 | 141.10 | 355.63 | 726.13 | 797.38 | 1801 |
+| 1024 | 143.02 | 359.80 | 775.31 | 1049.84 | 1803 |
+| 2048 | 140.60 | 348.66 | 1011.47 | 1280.84 | 1751 |
+| 4096 | 137.15 | 383.58 | 1053.20 | 1377.88 | 1897 |
+| 256 after | 140.96 | 366.01 | 546.20 | 414.20 | 1801 |
+
+At C32 pooled 256 reference median 492.47 TPS; experimental budget 4096
+achieves 2.80x, 81.1% of historical vLLM and 86.6% of historical SGLang
+rates for this workload. Historical rival stack, realized cache capacity
+and batch policy still differ. C32 measured graph fallbacks fell from
+17–18 per trial to 2, graph rows rose from 724–739 to 988–991 of 1024
+generated tokens, and iterations fell from 48–49 to 33. C32 median
+trial TTFT p50: 574.10/735.06 ms reference bookends, 234.72/249.08/268.42
+ms for 1024/2048/4096 budgets. This demonstrates the throughput/TTFT
+tradeoff and the importance of batch formation. Observed 4096-budget
+max batch actually 3969 tokens; no assertion all batches reach 4096.
+
+The strict candidate gate still failed: C32 reference drift 17.4%, six
+reference-reference text mismatches, budget 4096 three/seven mismatches
+against first/last reference, respectively. C16 references differed once;
+C4 reference rate drift 23.5%. No recommendation to change defaults.
+GPU temperature median ranged 63–71 C across the six runs. Fixed order
+and two trials/concurrency remain limitations.
+
+Separately instrumented 256-budget diagnostic (not throughput timing):
+median host build 2.095 ms for pure 16-row shapes and 3.36 ms for pure
+32-row shapes; sync wait 7.645/9.9 ms; total 10.135/14.21 ms. Mixed or
+prefill-shaped batches (tokens > requests) median ForwardHost 80.63 ms,
+total 83.465 ms (62 logged steps, including warmup/capture and various
+shapes). These are instrumented wall times, not exclusive CUDA kernel
+durations. Graph host timing accrued 115.33 ms in metadata over 148
+replays. Improve quality confidence first; investigate batch construction
+and actual kernel trace separately afterward.
+
+## Fixed-history numerical diagnostic (owner GPU validation pending)
+
+Before promoting 4096, run `benchmarks.run_linux_batch_numerics` with
+the original benchmark directory, same snapshot and same client runtime.
+Use the 32 real C32 prompts from saved repeat 1 (optionally repeat 2),
+serial FP16 teacher trajectory (32 predictions each), then compare full
+vocabulary logits at all 1024 identical-history checkpoints under:
+
+- serial repeat (1/1),
+- wide prefill / serial decode (32/1),
+- serial prefill / wide decode (1/32),
+- prefill groups of 2, 16 and 32 / decode groups of 32.
+
+Capture actual logits rather than graph-captured argmax, verify cache
+length/allocator cleanup, finite values and graph replay, and save per-row
+max absolute error, relative RMSE, cosine, top5 overlap, top1 IDs and
+reference/actual top-2 logit margins. Reference logits use ~300 MiB CPU
+memory; raw logits are not persisted. Subsequent inputs are the serial
+reference predictions, even if an EOS would occur, so differences do not
+compound across divergent histories. Stop-token predictions are reported.
+This isolates batch-geometry numerics but is **not** a full recreation of
+mixed HTTP scheduler batches, a semantic quality evaluation, or an
+independent correctness oracle. Different output text may reflect
+numerically close alternatives; margins are diagnostics, not a waiver of
+the exact-output gate. No performance timings or thresholds are imposed
+here and no production defaults change. The serial repeat provides a
+same-shape determinism control. After this, repeat-budget runs and
+independent quality checks are needed before any production change.
