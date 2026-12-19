@@ -18,6 +18,9 @@ from benchmarks.run_sglang_comparison import baseline, load, validate_report
 
 PROFILES = dict(reference_before="off", w8a8_head="head", w8a8_mlp="mlp",
                 w8a8_combined="combined", reference_after="off")
+SMOOTH_PROFILES = dict(reference_before="off", smooth_mlp="smooth_mlp",
+                       smooth_combined="smooth_combined", reference_after="off")
+ALL_PROFILES={**PROFILES,**SMOOTH_PROFILES}
 
 
 def overrides(name):
@@ -27,7 +30,7 @@ def overrides(name):
                 ISOCLINE_INFER_FUSED_GRAPH_METADATA="0",
                 ISOCLINE_INFER_PACKED_QKV="0",
                 ISOCLINE_INFER_BATCH_PREFILL="off",
-                ISOCLINE_INFER_W8A8_MODE=PROFILES[name])
+                ISOCLINE_INFER_W8A8_MODE=ALL_PROFILES[name])
 
 
 def command(name,model,port):
@@ -37,7 +40,7 @@ def command(name,model,port):
 
 def active(mode,counts):
     expected={"off":set(),"head":{"head_calls"},"mlp":{"gate_up_calls","down_calls"},
-              "combined":{"head_calls","gate_up_calls","down_calls"}}[mode]
+              "combined":{"head_calls","gate_up_calls","down_calls"}}[mode.removeprefix("smooth_")]
     return {k for k,v in counts.items() if v>0}==expected
 
 
@@ -59,7 +62,7 @@ def verify_activation(name,metrics):
     if g["fused_metadata_enabled"] or g["fused_metadata_updates"]:
         raise ValueError("Unexpected fused metadata")
     state=s["kv"].get("w8a8",{})
-    mode=PROFILES[name]
+    mode=ALL_PROFILES[name]
     if state.get("mode","off")!=mode or not active(mode,state.get("host_calls",{})):
         raise ValueError("W8A8 activation failed: "+repr(state))
     return dict(w8a8=state,packed_metadata=b,decode_graphs=g)
@@ -95,7 +98,7 @@ def nll_eval(torch,model,sequences):
     return dict(tokens=tokens,nll=total/tokens)
 
 
-def parity(model,manifest,prior,out,commit):
+def parity(model,manifest,prior,out,commit,smooth=False):
     from run_isocline_infer_v2 import plan,clean_environment
     settings=plan("small-fp16",model_path=model)["environment"]
     settings.update(overrides("reference_before"))
@@ -129,7 +132,7 @@ def parity(model,manifest,prior,out,commit):
     out.mkdir(parents=True)
     meta=dict(schema=1,model=str(model),runtime=runtime,commit=commit,workload_sha256=digest(manifest),
               prompt_ids_sha256=digest(prompts),prose_ids_sha256=digest(held),case=trial["id"],
-              complete=False,results={},scope="fixed C32 teacher history and small actual-token NLL; not general quality")
+              complete=False,results={},smooth=smooth,scope="fixed C32 teacher history and small actual-token NLL; not general quality")
     try:
         m=load_model(model,weight_quantization="fp16").eval()
         preload_cuda_extensions()
@@ -142,10 +145,15 @@ def parity(model,manifest,prior,out,commit):
         del m
         gc.collect()
         torch.cuda.empty_cache()
-        for name in ("w8a8_head","w8a8_mlp","w8a8_combined"):
-            mode=PROFILES[name]
+        candidates=SMOOTH_PROFILES if smooth else PROFILES
+        for name,mode in candidates.items():
+            if mode=="off": continue
             m=load_model(model,weight_quantization="fp16").eval()
-            added=enable_w8a8(m,mode)
+            if smooth:
+                from isocline_infer.models.w8a8_smoothing import enable_smoothed_w8a8
+                added=enable_smoothed_w8a8(m,model,mode)
+            else:
+                added=enable_w8a8(m,mode)
             reset_stats()
             rows,g=run_layout(torch,m,prompts,trial["cap"],32,32,teacher=teacher,reference=ref)
             counts=stats()
@@ -159,6 +167,8 @@ def parity(model,manifest,prior,out,commit):
                               delta_nll=actual["nll"]-r["nll"])
             report.update(activation=counts,graph=g,nll=nll,additional_weight_bytes=added,
                           numerical_gate=numerical_gate(report,mode,counts,nll))
+            if smooth:
+                report["calibration"]=m.w8a8_calibration
             meta["results"][name]=report
             save(out/(name+".json"),rows)
             save(out/"summary.json",meta)
@@ -180,11 +190,12 @@ def main():
     p.add_argument("--baseline-dir",type=Path)
     p.add_argument("--output-dir",type=Path)
     p.add_argument("--numerics",action="store_true")
+    p.add_argument("--smooth",action="store_true",help="Select activation-smoothed MLP/combined experiment")
     p.add_argument("--parity-dir",type=Path)
     p.add_argument("--startup-timeout",type=float,default=1200)
     p.add_argument("--cooldown-seconds",type=float,default=15)
     p.add_argument("--port",type=int,default=PORT)
-    p.add_argument("--serve-profile",choices=PROFILES,help=argparse.SUPPRESS)
+    p.add_argument("--serve-profile",choices=ALL_PROFILES,help=argparse.SUPPRESS)
     a=p.parse_args()
     if sys.platform!="linux":
         p.error("Linux only")
@@ -199,14 +210,15 @@ def main():
     manifest,prior,_=baseline(a.baseline_dir,model)
     commit=subprocess.check_output(["git","rev-parse","HEAD"],cwd=ROOT,text=True).strip()
     if a.numerics:
-        parity(model,manifest,prior,a.output_dir,commit)
+        parity(model,manifest,prior,a.output_dir,commit,a.smooth)
         return
     if a.parity_dir is None:
         p.error("Pass --parity-dir from same-commit numerical run")
     q=load(a.parity_dir/"summary.json")
-    if not q["complete"] or q["commit"]!=commit or q["workload_sha256"]!=digest(manifest):
+    if not q["complete"] or q["commit"]!=commit or q["workload_sha256"]!=digest(manifest) or q.get("smooth",False)!=a.smooth:
         p.error("Use matching complete numerical run")
-    profiles={n:mode for n,mode in PROFILES.items()
+    candidate_profiles=SMOOTH_PROFILES if a.smooth else PROFILES
+    profiles={n:mode for n,mode in candidate_profiles.items()
               if mode=="off" or q["results"][n]["numerical_gate"]}
     if len(profiles)==2:
         p.error("Neither candidate passed the exploratory numerical gate")
@@ -220,7 +232,7 @@ def main():
     a.output_dir.mkdir(parents=True)
     save(a.output_dir/"workload.json",manifest)
     meta=dict(schema=1,model=str(model),runtime=probe,workload_sha256=digest(manifest),
-              commit=commit,profiles=profiles,excluded_profiles=list(set(PROFILES)-set(profiles)),
+              commit=commit,profiles=profiles,excluded_profiles=list(set(candidate_profiles)-set(profiles)),smooth=a.smooth,
               batch_budget=4096,records=[],activation={},wave_metrics={},complete=False)
     reports={}
     try:
@@ -234,6 +246,15 @@ def main():
             meta["records"].append(record)
             reports[name]=report
             meta["activation"][name]=verify_activation(name,load(folder/"final_server_metrics.json"))
+            if profiles[name].startswith("smooth_"):
+                marker="[Isocline Infer] W8A8 calibration: "
+                log=(folder/"server.log").read_text(errors="replace")
+                records=[json.loads(line.split(marker,1)[1]) for line in log.splitlines() if marker in line]
+                expected=q["results"][name]["calibration"]
+                if len(records)!=1 or any(records[0][k]!=expected[k]
+                        for k in ("calibration_sha256","alpha","projections","tokens")):
+                    raise ValueError("Serving calibration does not match numerical run")
+                meta["activation"][name]["calibration"]=records[0]
             meta["wave_metrics"][name]=measure_deltas(load(folder/"case_metrics.json"),report)
             save(a.output_dir/"summary.json",meta)
             time.sleep(a.cooldown_seconds)
