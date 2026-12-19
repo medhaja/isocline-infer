@@ -167,12 +167,15 @@ def main():
     parser.add_argument("--dispatch",default="int4_dispatch_sm86_g64.json")
     parser.add_argument("--checkpoint",default="checkpoints/isocline_infer_v9/gptq_block")
     parser.add_argument("--port",type=int,default=8000)
+    parser.add_argument("--startup-trace",action="store_true",help="Emit opt-in startup breadcrumbs")
     parser.add_argument("--dry-run",action="store_true",help="Validate local assets and print settings without CUDA")
     a=parser.parse_args()
     try:
         p=plan(a.profile,a.model_path,a.dispatch,a.checkpoint,a.port)
     except (OSError,ValueError,KeyError,TypeError) as exc:
         parser.error(str(exc))
+    if a.startup_trace:
+        p["environment"]["ISOCLINE_INFER_STARTUP_TRACE"] = "1"
     print(json.dumps(p,indent=2),flush=True)
     if not a.dry_run:
         serve(p)

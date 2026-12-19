@@ -10,6 +10,7 @@ from concurrent.futures import Future
 import torch
 
 from isocline_infer.models.weight_loader import load_model
+from isocline_infer.startup_trace import startup_event
 from isocline_infer.models.tokenizer import Tokenizer
 
 from isocline_infer.engine.batch_executor import (
@@ -182,23 +183,32 @@ class InferenceWorker:
             flush=True
         )
 
+        startup_event("worker.load_model.begin")
         self.model = load_model(
             self.config.model_path
         )
 
+        startup_event("worker.load_model.end")
         self.model.eval()
+        startup_event("worker.preload.begin")
         preload_cuda_extensions()
+        startup_event("worker.preload.end")
 
+        startup_event("worker.tokenizer.begin")
         self.tokenizer = Tokenizer(
             self.config.model_path
         )
 
+        startup_event("worker.tokenizer.end")
+        startup_event("worker.executor.begin")
         self.executor = BatchedModelExecutor(
             self.model,
             num_blocks=self.config.num_blocks,
             block_size=self.config.block_size
         )
 
+        startup_event("worker.executor.end")
+        startup_event("worker.scheduler.begin")
         self.scheduler = ContinuousBatchingScheduler(
             self.executor,
             self.tokenizer,
@@ -219,7 +229,10 @@ class InferenceWorker:
             )
         )
 
+        startup_event("worker.scheduler.end")
+        startup_event("worker.synchronize.begin")
         torch.cuda.synchronize()
+        startup_event("worker.ready")
 
         print(
             "Inference worker initialized successfully.",
