@@ -152,6 +152,8 @@ def main():
                    help="Compare fused graph updates against packed metadata at fixed 32/32 layout")
     p.add_argument("--packed-metadata-parity",action="store_true",
                    help="Compare packed metadata against original metadata at fixed 32/32 layout")
+    p.add_argument("--packed-qkv-parity",action="store_true",
+                   help="Compare split versus packed QKV at fixed 32/32 layout")
     a=p.parse_args()
     if sys.platform!="linux" or a.output_dir.exists():
         p.error("Linux and fresh output directory required")
@@ -182,11 +184,12 @@ def main():
     if any(len(ids)!=trial["prompt_tokens"] for ids in prompts):
         raise RuntimeError("Prompt tokenizer parity failed")
     a.output_dir.mkdir(parents=True)
-    if a.fused_graph_parity and a.packed_metadata_parity:
+    if sum((a.fused_graph_parity,a.packed_metadata_parity,a.packed_qkv_parity))>1:
         p.error("Choose one exact-layout diagnostic")
-    layouts = ({"fused_graph_4096":(32,32)} if a.fused_graph_parity else
+    layouts = ({"packed_qkv_4096":(32,32)} if a.packed_qkv_parity else
+               {"fused_graph_4096":(32,32)} if a.fused_graph_parity else
                {"packed_metadata_4096": (32,32)} if a.packed_metadata_parity else LAYOUTS)
-    ref_width = 32 if a.packed_metadata_parity or a.fused_graph_parity else 1
+    ref_width = 32 if a.packed_metadata_parity or a.fused_graph_parity or a.packed_qkv_parity else 1
     meta=dict(schema=1,commit=subprocess.check_output(["git","rev-parse","HEAD"],cwd=ROOT,text=True).strip(),
               model=str(model_path),runtime=runtime,workload_sha256=digest(manifest),
               case=trial["id"],prompt_ids_sha256=digest(prompts),layouts=layouts,
@@ -198,13 +201,16 @@ def main():
         model=load_model(model_path,weight_quantization="fp16").eval()
         preload_cuda_extensions()
         with torch.inference_mode():
-            os.environ["ISOCLINE_INFER_PACKED_BATCH_METADATA"]=str(int(a.fused_graph_parity))
+            os.environ["ISOCLINE_INFER_PACKED_BATCH_METADATA"]=str(int(a.fused_graph_parity or a.packed_qkv_parity))
             os.environ["ISOCLINE_INFER_FUSED_GRAPH_METADATA"]="0"
             teacher,ref,graph=run_layout(torch,model,prompts,trial["cap"],ref_width,ref_width)
             save(a.output_dir/"reference_tokens.json",dict(prompt_ids_sha256=digest(prompts),
                                                          teacher_tokens_step_major=teacher))
             meta["reference_graph"]=graph
             meta["reference_stop_token_predictions"]=sum(t in tok.stop_token_ids for step in teacher for t in step)
+            if a.packed_qkv_parity:
+                from isocline_infer.models.weight_loader import enable_packed_qkv
+                meta["packed_qkv_layers"]=enable_packed_qkv(model)
             for name,(prefill,decode) in layouts.items():
                 if a.packed_metadata_parity:
                     os.environ["ISOCLINE_INFER_PACKED_BATCH_METADATA"]="1"
@@ -220,7 +226,18 @@ def main():
                 print(json.dumps({k:v for k,v in report.items() if k not in ("graph","mismatch_rows")}),flush=True)
                 save(a.output_dir/"summary.json",meta)
             meta["complete"]=True
-            if a.fused_graph_parity:
+            if a.packed_qkv_parity:
+                result=meta["results"]["packed_qkv_4096"]
+                meta["packed_qkv_exact"]=result["exact_logit_rows"]==len(prompts)*trial["cap"]
+                # Exploratory numerical safety gate, not a general quality claim.
+                meta["packed_qkv_numerical_gate"]=(meta["packed_qkv_layers"]==24
+                    and result["graph"].get("packed_batch_metadata",{}).get("builds")==trial["cap"]
+                    and result["max_relative_rmse"]<=0.01 and result["min_cosine"]>=0.9999
+                    and result["top1_mismatches"]<=5
+                    and (result["max_reference_margin_on_mismatch"] or 0)<=0.05)
+                if not meta["packed_qkv_numerical_gate"]:
+                    raise RuntimeError("Packed QKV fixed-history numerical gate failed")
+            elif a.fused_graph_parity:
                 result=meta["results"]["fused_graph_4096"]
                 g=result["graph"]
                 meta["fused_graph_exact"]=(result["exact_logit_rows"]==len(prompts)*trial["cap"]
