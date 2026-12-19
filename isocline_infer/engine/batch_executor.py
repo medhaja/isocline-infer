@@ -60,6 +60,10 @@ class BatchedModelExecutor(PrefixModelExecutor):
         if os.environ.get("ISOCLINE_INFER_BATCH_PREFILL", "off") != "off":
             from isocline_infer.models.batched_prefill import stats as prefill_stats
             stats["batched_prefill"] = prefill_stats()
+        mode = getattr(self.model, "w8a8_mode", "off")
+        if mode != "off":
+            from isocline_infer.models.w8a8_model import stats as w8a8_stats
+            stats["w8a8"] = dict(mode=mode,host_calls=w8a8_stats())
         return stats
 
     def additional_blocks(self, state, count):
