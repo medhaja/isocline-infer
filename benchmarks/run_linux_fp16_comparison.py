@@ -166,11 +166,12 @@ def capture_capacity(engine, port, folder):
         return dict(verified=False, error=repr(exc))
 
 
-def run_engine(engine, model, port, folder, manifest, startup_timeout):
+def run_engine(engine, model, port, folder, manifest, startup_timeout, *,
+               launch_command=None, launch_env=None, capacity_reader=capture_capacity):
     if not available(port):
         raise RuntimeError("Port already occupied; existing server left untouched")
     folder.mkdir()
-    cmd = command(engine, model, port)
+    cmd = launch_command if launch_command is not None else command(engine, model, port)
     record = dict(engine=engine, command=cmd, baseline_gpu_sample=query_gpu())
     save(folder/"launch.json", record)
     stop = threading.Event()
@@ -179,7 +180,7 @@ def run_engine(engine, model, port, folder, manifest, startup_timeout):
     try:
         with (folder/"server.log").open("wb") as log:
             proc = subprocess.Popen(cmd, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT,
-                                    start_new_session=True)
+                                    start_new_session=True, env=launch_env)
             try:
                 record["startup_seconds"] = wait_ready(proc, port, startup_timeout)
                 record["ready_gpu_sample"] = query_gpu()
@@ -189,7 +190,7 @@ def run_engine(engine, model, port, folder, manifest, startup_timeout):
                                               manifest, folder/"report.json"))
                 record["complete"] = report["complete"]
                 record["all_fixed_budget"] = report["all_fixed_budget"]
-                record["capacity"] = capture_capacity(engine, port, folder)
+                record["capacity"] = capacity_reader(engine, port, folder)
             finally:
                 stop_group(proc)
     except Exception as exc:

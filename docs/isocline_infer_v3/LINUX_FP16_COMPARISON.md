@@ -166,3 +166,40 @@ existing native norm/SwiGLU paths with its reference attention profile.
 These are observed implementation differences, not proven bottlenecks.
 Next compare SGLang on the *same saved workload*, then test attention
 and scheduling changes independently using repeated qualified runs.
+
+## SGLang extension (owner-run validation pending)
+
+The owner installed SGLang 0.4.9.post6 in the separate `sglang-bench`
+Conda environment and passed import checks (Torch 2.7.1+cu126, RTX 3060
+Laptop). Keep the original `vllm-test` environment as the HTTP client
+and leave the existing two engines' packages untouched.
+
+Run `python -m benchmarks.run_sglang_comparison` with
+`--baseline-dir` pointing to the saved FP16 comparison folder,
+`--model-path models/qwen-0.5b`, `--sglang-python` pointing to the
+separate environment's executable, and a fresh `--output-dir`.
+The original workload and snapshot identity are checked against both
+baseline reports before launching. The launcher saves the server log,
+startup time, sampled GPU-wide VRAM/power/clocks, actual scheduler token
+capacity (if found), and all three report files. It shuts down only its
+own process group. It reports failures instead of silently dropping trials.
+
+SGLang is pinned to the compatible release; flags were checked against
+[tagged server arguments](https://github.com/sgl-project/sglang/blob/v0.4.9.post6/python/sglang/srt/server_args.py).
+It uses FP16 weights/KV, 2048 context, 32 running requests, chunked
+prefill 256, 16-token pages, a requested 16384-token KV pool, FlashInfer
+attention/sampling and enabled CUDA Graphs (max batch 32). Radix cache
+is disabled. The 0.70 static memory fraction is a SGLang-specific
+allocation parameter, not equivalent to vLLM's GPU utilization fraction.
+The tagged SGLang implementation also defines the actual prefill-batch
+bound as at least the model context length even with
+`--max-prefill-tokens 256`. Do not claim matched batching policy.
+If FlashInfer fails on the owner system, an explicit, separately
+recorded `--attention-backend triton` run uses Triton/PyTorch sampling;
+there is no silent fallback. No SGLang GPU results are yet available.
+
+The comparison is workload-matched only: the baseline capacity mismatch
+remains, the SGLang Torch/Transformers versions differ, and the engines
+were run at different times. Throughput ratios are gated on fixed-budget
+qualification for all three. Host tests cover flag construction, scheduler
+capacity parsing, snapshot/digest/repeat guards and the three-way gate.
