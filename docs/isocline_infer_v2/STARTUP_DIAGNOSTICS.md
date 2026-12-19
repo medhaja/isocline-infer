@@ -41,3 +41,32 @@ breadcrumbs (omit `--startup-trace`) to check whether the failure remains
 observable with fewer diagnostics. Neither set alone proves reliability.
 Preserve failed trial logs and report all attempts; never replace failures with
 successful retries or infer a root cause from post-exit memory snapshots.
+
+## Owner-reported repeat qualification (2026-12-19)
+
+Runtime commit: `d0ee153e9f85c3b662178b41b7c823be2f29fb96`.
+The 10 diagnostic host tests passed on the original Windows development
+machine after normalizing summary paths across operating systems.
+
+| Trial | Traced startup (s) | Untraced startup (s) |
+|---:|---:|---:|
+| 1 | 587.90 | 43.93 |
+| 2 | 46.58 | 40.31 |
+| 3 | 41.48 | 39.94 |
+| 4 | 39.54 | 39.38 |
+| 5 | 39.37 | 33.43 |
+
+All ten independent 3B server launches succeeded. Each generated 16 tokens
+with the same completion text and length finish reason. Median untraced
+startup was 39.94 s; median traced startup for trials 2–5 was 40.51 s.
+The first traced launch took 587.90 s, close to the 600 s timeout. A fresh
+extension build after relocating the project is a plausible explanation but
+was not established from the reported summary.
+
+These are owner-reported console results, not a replacement for the original
+release evidence. There were no observed crashes in these ten trials, but the
+earlier intermittent native-process exits were not reproduced or explained.
+This qualifies the tested startup sequence, not universal startup reliability,
+and does not establish an improved throughput or memory footprint. No fresh
+full GPU regression was run on the diagnostics patch; the 2,600-test/subtest
+result applies to the previously tested namespace-migration runtime.
