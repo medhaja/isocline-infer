@@ -1,5 +1,5 @@
 """SM86 prototype dispatch based on measured W8A8 preflight, interpolated buckets."""
-MODES=("off","head","mlp","combined")
+MODES=("off","head","mlp","combined","smooth_head","smooth_mlp","smooth_combined")
 T16=(16,64,64,4,2)
 T16W=(16,128,64,4,3)
 T32=(32,64,64,4,3)
