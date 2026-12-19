@@ -165,6 +165,13 @@ def load_model(
             os.environ.get("ISOCLINE_INFER_PACKED_QKV", "0") == "1"):
         enable_packed_qkv(model)
 
+    w8a8_mode = os.environ.get("ISOCLINE_INFER_W8A8_MODE", "off")
+    if w8a8_mode != "off":
+        if weight_quantization != "fp16" or os.environ.get("ISOCLINE_INFER_PACKED_QKV", "0") != "0":
+            raise ValueError("W8A8 experimental mode requires isolated FP16 baseline")
+        from isocline_infer.models.w8a8_model import enable_w8a8
+        enable_w8a8(model, w8a8_mode)
+
     if weight_quantization == "int8":
         from isocline_infer.models.quantization import quantize_model_int8
 
