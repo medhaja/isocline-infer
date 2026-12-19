@@ -203,3 +203,64 @@ remains, the SGLang Torch/Transformers versions differ, and the engines
 were run at different times. Throughput ratios are gated on fixed-budget
 qualification for all three. Host tests cover flag construction, scheduler
 capacity parsing, snapshot/digest/repeat guards and the three-way gate.
+
+### Owner-run SGLang results (December 20, 2026)
+
+SGLang runner commit `ac23587c07d7f39d61888f290151e51f497d2986`.
+Archive SHA-256 `9a5147b7752805ffa12e431ff67880b170a3fb8e3bde4585f6d367d2ff3aa20a`.
+The same canonical workload digest as above was verified across all three
+reports; each engine completed 256 measured requests (8,192 output and
+32,768 input tokens), 106 warmups, and all eight fixed-budget waves.
+No early EOS, failures or prompt token mismatches.
+
+| Concurrency | Isocline TPS | vLLM TPS | SGLang TPS | SGLang median trial TTFT p50 (ms) |
+|---:|---:|---:|---:|---:|
+| 1 | 140.95 | 184.75 | 199.32 | 17.69 |
+| 4 | 348.29 | 585.94 | 577.71 | 47.00 |
+| 16 | 527.33 | 1499.96 | 1266.84 | 128.50 |
+| 32 | 475.17 | 1698.34 | 1590.69 | 249.61 |
+
+SGLang runtime: 0.4.9.post6, Torch 2.7.1+cu126, Transformers 4.54.0,
+FlashInfer 0.2.9rc2, sgl-kernel 0.2.7. Observed scheduler capacity 16,384
+tokens; GPU-wide idle 72 MiB, sampled peak 2,319 MiB (135 samples), peak
+power 79.94 W, startup 114.05 s (not matched cold-start conditions).
+Isocline/vLLM/SGLang actual capacities or stack are still not all matched;
+different run times, configuration, and thermal state limit interpretation.
+These are workload-qualified measurements, not an equal-capacity ranking.
+Isocline achieves 70.7% of the fastest engine at C1 but 28.0% at C32,
+with its own throughput declining from C16 to C32. Its median trial
+post-first-token p50 rises from ~6.46 ms at C1 to ~46.49 ms at C32.
+This end-to-end observation motivates isolating attention and scheduling
+costs; it is not a prediction of achievable speedup.
+
+## Isocline-only attention ablation (GPU validation pending)
+
+The historical benchmark disabled native paged decode and guarded prefill,
+even though both are implemented. The first optimization experiment tests
+existing paths, not new kernel implementations or default changes:
+
+| Profile | Native D64 decode | Prefill |
+|---|---|---|
+| reference_before | off | reference |
+| native_decode | on | reference |
+| guarded_prefill | off | guarded SDPA |
+| native_and_guarded | on | guarded SDPA |
+| reference_after | off | reference |
+
+The runner `benchmarks.run_linux_attention_ablation` reuses the original
+workload and verifies model snapshot, CUDA, GPU, Torch and Transformers
+versions. All other serving configuration is fixed. Each profile has a
+fresh server process, identical warmup schedule, all eight trials,
+GPU samples, startup logs and final scheduler metrics (capacity,
+preemptions, graph counters if available). The reference bookends expose
+time/order effects. Candidate speeds are relative to the pooled median of
+the four reference trials per concurrency. A conservative screening flag
+requires verified equal 16,384-token capacity, fixed output budget,
+reference throughput drift <=10%, exact reference-to-reference and
+candidate-to-reference measured **rendered text hashes**, and >10%
+throughput improvement. The 10% thresholds are exploratory heuristics, not
+statistical confidence intervals or release criteria. Text hashes do not
+establish token-ID/logit parity. Existing kernel correctness tests are
+required before running this experiment. Preloaded extension logs alone
+do not prove execution; independently inspect actual kernel dispatch via
+profiling if a candidate gains speed. Never adopt a profile automatically.

@@ -57,13 +57,15 @@ def sample_gpu(path, stop):
             stop.wait(1)
 
 
-def iso_serve(model, port):
+def iso_serve(model, port, *, attention_overrides=None):
     from run_isocline_infer_v2 import plan, serve
     p = plan("small-fp16", model_path=model, port=port)
     p["config"].update(enable_prefix_cache=False, num_blocks=1024,
                        block_size=16, max_running_requests=32,
                        max_batched_tokens=256, max_prompt_tokens=1920,
                        max_output_tokens=128)
+    if attention_overrides is not None:
+        p["environment"].update(attention_overrides)
     print(json.dumps(p, indent=2), flush=True)
     serve(p)
 
