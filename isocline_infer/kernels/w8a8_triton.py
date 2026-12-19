@@ -122,3 +122,26 @@ def linear(x,qweight,scales,bias=None,*,tile=(32,64,64,4,3),return_kernel=False)
         bm,bn,bk,8,bias is not None,num_warps=warps,num_stages=stages)
     y=out.reshape(*x.shape[:-1],n)
     return (y,handle) if return_kernel else y
+
+
+@triton.jit
+def _packed_swiglu(X,Y,M,I:tl.constexpr,B:tl.constexpr):
+    idx=tl.program_id(0)*B+tl.arange(0,B)
+    r=idx//I
+    c=idx%I
+    g=tl.load(X+r*(2*I)+c,r<M,other=0).to(tl.float32)
+    u=tl.load(X+r*(2*I)+I+c,r<M,other=0).to(tl.float32)
+    # Preserve the intermediate FP16 SiLU rounding of native SwiGLU.
+    a=(g/(1.0+tl.exp(-g))).to(tl.float16).to(tl.float32)
+    tl.store(Y+idx,(a*u).to(tl.float16),r<M)
+
+
+def packed_swiglu(packed):
+    if (not packed.is_cuda or packed.dtype!=torch.float16 or not packed.is_contiguous()
+            or packed.ndim<1 or packed.shape[-1]%2 or packed.numel()==0):
+        raise ValueError("Expected contiguous packed CUDA FP16 gate/up")
+    i=packed.shape[-1]//2
+    m=packed.numel()//(2*i)
+    y=torch.empty((*packed.shape[:-1],i),device=packed.device,dtype=torch.float16)
+    _packed_swiglu[(triton.cdiv(m*i,256),)](packed,y,m,i,256,num_warps=4)
+    return y
