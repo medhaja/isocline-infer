@@ -57,12 +57,12 @@ def sample_gpu(path, stop):
             stop.wait(1)
 
 
-def iso_serve(model, port, *, attention_overrides=None):
+def iso_serve(model, port, *, attention_overrides=None, batch_budget=256):
     from run_isocline_infer_v2 import plan, serve
     p = plan("small-fp16", model_path=model, port=port)
     p["config"].update(enable_prefix_cache=False, num_blocks=1024,
                        block_size=16, max_running_requests=32,
-                       max_batched_tokens=256, max_prompt_tokens=1920,
+                       max_batched_tokens=batch_budget, max_prompt_tokens=1920,
                        max_output_tokens=128)
     if attention_overrides is not None:
         p["environment"].update(attention_overrides)
@@ -169,7 +169,8 @@ def capture_capacity(engine, port, folder):
 
 
 def run_engine(engine, model, port, folder, manifest, startup_timeout, *,
-               launch_command=None, launch_env=None, capacity_reader=capture_capacity):
+               launch_command=None, launch_env=None, capacity_reader=capture_capacity,
+               checkpoint=None):
     if not available(port):
         raise RuntimeError("Port already occupied; existing server left untouched")
     folder.mkdir()
@@ -189,7 +190,7 @@ def run_engine(engine, model, port, folder, manifest, startup_timeout, *,
                 save(folder/"launch.json", record)
                 print(f"{engine} READY after {record['startup_seconds']:.1f}s", flush=True)
                 report = asyncio.run(benchmark(f"http://127.0.0.1:{port}", MODEL,
-                                              manifest, folder/"report.json"))
+                                              manifest, folder/"report.json", checkpoint=checkpoint))
                 record["complete"] = report["complete"]
                 record["all_fixed_budget"] = report["all_fixed_budget"]
                 record["capacity"] = capacity_reader(engine, port, folder)

@@ -202,7 +202,7 @@ async def wave(base_url, model, cap, concurrency, requests, timeout):
         return summarize(rows, time.perf_counter()-start, len(requests)), rows
 
 
-async def benchmark(base_url, model, manifest, output, timeout=180):
+async def benchmark(base_url, model, manifest, output, timeout=180, *, checkpoint=None):
     report = dict(schema=1, workload_sha256=digest(manifest), runs=[], complete=False)
     for case in manifest["cases"]:
         warm, warm_rows = await wave(base_url, model, case["cap"], case["concurrency"],
@@ -215,6 +215,8 @@ async def benchmark(base_url, model, manifest, output, timeout=180):
             report["runs"].append(trial)
             save(output, report)
             raise RuntimeError(trial["error"])
+        if checkpoint is not None:
+            checkpoint(case, "after_warmup")
         summary, rows = await wave(base_url, model, case["cap"], case["concurrency"],
                                    case["requests"], timeout)
         trial.update(summary=summary, rows=rows)
@@ -223,6 +225,8 @@ async def benchmark(base_url, model, manifest, output, timeout=180):
         save(output, report)
         if summary["failed"] or summary["prompt_mismatches"]:
             raise RuntimeError("Request failures or unequal prompt token counts; see report")
+        if checkpoint is not None:
+            checkpoint(case, "after_measured")
     report["complete"] = True
     report["all_fixed_budget"] = all(r["summary"]["fixed_budget_qualified"] for r in report["runs"])
     save(output, report)

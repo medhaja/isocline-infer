@@ -264,3 +264,63 @@ establish token-ID/logit parity. Existing kernel correctness tests are
 required before running this experiment. Preloaded extension logs alone
 do not prove execution; independently inspect actual kernel dispatch via
 profiling if a candidate gains speed. Never adopt a profile automatically.
+
+### Owner-run attention ablation (December 20, 2026)
+
+Commit `72e9da4e49e66b954388af86cff91b227110ea7f`; archive SHA-256
+`8c1cc274578105f7e4992bd8dea183d6269e70ee2f25e31f051e38ffba1e0959`.
+All five profiles completed 256 measured requests each, 106 warmups each,
+all eight fixed-budget trials each. All verified 1024 physical blocks
+(16,384 token slots), zero preemptions, peak 32 running requests. All raw
+reports and the summary recomputation agree with the original manifest.
+
+| Concurrency | Pooled reference TPS | Native decode | Guarded prefill | Combined | Reference text mismatches / 64 |
+|---:|---:|---:|---:|---:|---:|
+| 1 | 142.25 | 143.03 | 142.83 | 144.21 | 0 |
+| 4 | 327.04 | 300.07 | 304.23 | 307.39 | 4 |
+| 16 | 544.55 | 555.23 | 565.11 | 552.57 | 1 |
+| 32 | 488.99 | 505.57 | 514.25 | 533.32 | 4 |
+
+No candidate met the predeclared conservative gate. Combined C32 is
+9.1% above the reference median, but below the >10% screening threshold
+and has text differences. At C4 reference throughput drift was 18.4%,
+and at C4/C16/C32 reference-to-reference text hashes already differed.
+Possible causes include changing batch composition/rounding and thermal
+or clock history; the measurements do not establish causes or show that
+any text variation is semantically incorrect. No new production default.
+
+Reference-before final counters (including warmups): 3134 scheduler
+iterations, 2874 graph replays, 260 fallbacks, all `prefill_or_mixed`;
+9540 graph-generated rows and 11,584 generated tokens, no graph registry
+misses, six graph captures. These counters do not attribute wall time.
+The workload has 128-token prompts and the fixed scheduler token budget
+was 256, so many prefills cannot be admitted to one batch with decode.
+Test larger token budgets before writing new kernels. Reference-before
+GPU temperature sampled median 63 C, reference-after median 72 C;
+this reinforces the fixed-order/thermal limitation.
+
+## Scheduler token-budget experiment (owner GPU validation pending)
+
+Keep both attention optimizations disabled, FP16 model/KV, 1024x16
+verified KV blocks, prefill chunk 128, and all other configuration fixed.
+Run `benchmarks.run_linux_scheduler_budget` with the original baseline
+directory and exact snapshot. Test budgets 256 (before), 512, 1024,
+2048, 4096, 256 (after); cooldown defaults to 15 s between servers, not
+a guarantee of equal temperatures. Use only the retained original
+workload. Drained server metrics are requested after warmup and after
+each measured trial, **outside** timed waves. Delta checks enforce
+scheduler generated-token consistency and graph step accounting. Report
+per-wave graph steps/rows, fallbacks by reason, captures, mean scheduled
+tokens, padding and preemptions. The callback is opt-in and the prior
+benchmark driver is unchanged when omitted. Keep the prior strict
+rendered-text and capacity gate, independent of observed throughput.
+
+An optional separate C16/C32 host diagnostic uses the original 256
+budget, activates existing batch timing and graph host timing, and
+writes its own subset manifest and digest. This run is excluded from
+the throughput comparison; logging and instrumentation can perturb
+timing. Timings split host preflight/reserve/build/forward submit,
+synchronization wait, commit and stats. Sync wait does not alone equal
+GPU kernel duration and host replay submission is not GPU execution time.
+Use a separate GPU trace if the next experiment requires attribution.
+The scheduler implementation and production defaults are unchanged.

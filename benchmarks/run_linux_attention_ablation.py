@@ -51,31 +51,31 @@ def hashes(report, row):
     return result
 
 
-def summarize(reports, records):
-    if set(reports) != set(PROFILES):
-        raise ValueError("Require both reference runs and all three variants")
+def summarize(reports, records, *, profiles=PROFILES, references=REFERENCES):
+    if set(reports) != set(profiles):
+        raise ValueError("Require both reference runs and all configured variants")
     capacity = {r["engine"]:r.get("capacity", {}) for r in records}
     matched = all(capacity.get(name, {}).get("verified") is True and
                   capacity[name].get("observed_slots") == 16384 and
-                  capacity[name].get("observed_blocks") == 1024 for name in PROFILES)
+                  capacity[name].get("observed_blocks") == 1024 for name in profiles)
     rows = compare_reports(reports)
     for row in rows:
         rates = row["engines"]
         # Four reference trials: pool trial rates, do not average derived ratios.
-        ref_rates = [t["summary"]["actual_output_tps"] for name in REFERENCES
+        ref_rates = [t["summary"]["actual_output_tps"] for name in references
                      for t in reports[name]["runs"] if all(
                          t[k] == row[k] for k in ("prompt_tokens", "concurrency", "cap"))]
         ref = statistics.median(ref_rates)
-        first, last = [rates[n]["median_actual_output_tps"] for n in REFERENCES]
+        first, last = [rates[n]["median_actual_output_tps"] for n in references]
         drift = abs(last-first)/first
         row.update(reference_tps=ref, reference_relative_drift=drift,
                    reference_stable=drift <= .10, capacity_matched=matched)
-        base = hashes(reports[REFERENCES[0]], row)
-        tail = hashes(reports[REFERENCES[1]], row)
+        base = hashes(reports[references[0]], row)
+        tail = hashes(reports[references[1]], row)
         if set(base) != set(tail):
             raise ValueError("Reference response indices mismatch")
         row["reference_text_mismatches"] = sum(base[k] != tail[k] for k in base)
-        for name in PROFILES:
+        for name in profiles:
             actual = hashes(reports[name], row)
             if set(actual) != set(base):
                 raise ValueError("Response indices differ from reference")
@@ -85,7 +85,7 @@ def summarize(reports, records):
             result["compared_responses"] = len(base)
             if row["fixed_budget_qualified"]:
                 result["speedup_vs_reference"] = result["median_actual_output_tps"]/ref
-            result["conservative_candidate"] = (name not in REFERENCES
+            result["conservative_candidate"] = (name not in references
                 and row["fixed_budget_qualified"] and matched and row["reference_stable"]
                 and row["reference_text_mismatches"] == 0
                 and result["text_mismatches_vs_first_reference"] == 0
