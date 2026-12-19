@@ -37,6 +37,12 @@ class SwiGLU(nn.Module):
 
     def forward(self, x):
 
+        packed = getattr(self, "w8a8_gate_up", None)
+        if packed is not None:
+            combined = packed(x, self.gate_proj, self.up_proj)
+            if combined is not None:
+                return self.down_proj(combined)
+
         gate = self.gate_proj(x)
 
         up = self.up_proj(x)
