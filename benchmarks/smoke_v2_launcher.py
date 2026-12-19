@@ -121,7 +121,7 @@ def run_trials(profiles,port,folder,timeout,*,repeats=1,trace=False,keep_going=F
                 r=dict(profile=profile,passed=False,error=str(exc))
             r["trial"]=trial
             log=trial_dir/(profile+".log")
-            r["log"]=str(log.relative_to(folder))
+            r["log"]=log.relative_to(folder).as_posix()
             if not r["passed"]:
                 event=last_startup_event(log)
                 if event is not None:r["last_startup_event"]=event
