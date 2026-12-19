@@ -77,3 +77,57 @@ startup limitation. The next milestone will use hardware counters (e.g.,
 memory throughput, achieved occupancy and Tensor Core activity) where the
 local toolchain and hardware permissions support them. No new performance
 numbers or hardware-counter coverage are claimed by this patch alone.
+
+## Owner-run V3-M1 results (2026-12-19)
+
+Measured runtime commit: `94e28b665d14e4f5d7814f120847be59e4d00302`.
+Windows, RTX 3060 Laptop GPU (30 SMs, 6 GB), PyTorch 2.15.0+cu132,
+CUDA 13.2. Two warmups, three measured repeats, 16 decode steps.
+Both supplied summary reports were complete and qualified, with no
+errors or missing CUDA kernel activity. Within each profile/case the
+repeat and eager/graph token digests matched, with exactly 16 greedy
+replays and zero new captures in every measured graph decode.
+
+| Profile | Batch x prompt | Eager decode TPS | Graph decode TPS | Graph/eager | Graph peak allocated MiB | Graph peak reserved MiB |
+|---|---|---:|---:|---:|---:|---:|
+| FP16 | 1x128 | 7.06 | 121.11 | 17.14x | 1156.37 | 1232 |
+| FP16 | 4x384 | 29.63 | 343.30 | 11.59x | 1162.58 | 1234 |
+| INT4 | 1x128 | 7.45 | 142.06 | 19.07x | 654.68 | 1008 |
+| INT4 | 4x384 | 25.23 | 306.36 | 12.14x | 656.31 | 1010 |
+
+TPS excludes the initial prefill token; this is direct executor decode,
+not end-to-end HTTP serving. FP16 and INT4 token digests differ, as
+expected for distinct precision paths; only within-profile parity was
+required. INT4 graph decode was 17.3% faster than FP16 at batch 1 and
+10.8% slower at batch 4, with about 43.5% lower median peak allocated
+memory at batch 4. These are workload-specific observations.
+
+| Profile | Batch x prompt | Eager prefill wall ms | Graph prefill wall ms |
+|---|---|---:|---:|
+| FP16 | 1x128 | 140.19 | 171.77 |
+| FP16 | 4x384 | 1521.24 | 1512.68 |
+| INT4 | 1x128 | 137.10 | 149.03 |
+| INT4 | 4x384 | 1627.67 | 1616.31 |
+
+The separate eager traces for 1x128 captured 1,181 FP16 prefill and
+17,360 FP16 decode kernel events, and 1,157 INT4 prefill and 16,976
+INT4 decode kernel events. Dominant INT4 eager prefill kernel:
+`w4a16_wmma` (168 calls; 70.58 ms summed duration; 75.6% of recorded
+kernel duration). Dominant INT4 eager decode families: cuBLAS GEMV
+(16 calls; 163.49 ms; 43.7%) and native `w4a16_gemv` (2,688 calls;
+132.50 ms; 35.4%). The remaining dense LM head is a candidate for the
+cuBLAS GEMV hotspot, but module-level attribution is not proven.
+These are profiler-perturbed eager traces, not warmed graph timings;
+kernel-window coverage must not be interpreted as GPU utilization,
+SM occupancy or hardware bandwidth.
+
+SHA-256 of the supplied JSON reports (original raw files retained by
+the owner; these tables are transcribed summaries, not raw archives):
+
+- FP16: `d8feb605db201633353727a6b5574cb2f1a7d83e2f8dc57656962c5c690a8048`
+- INT4: `fbc90f6c96cb2cb7fa8e0efc73565763dcfb316567fc0520bb5bd64dc2473f72`
+
+Next: profile exact GEMV/GEMM shapes and dense LM-head behavior, with hardware
+counters if Nsight Compute and the local GPU performance-counter permission
+are available. Do not infer the bottleneck from kernel-event duration alone;
+verify memory/compute throughput, occupancy and launch characteristics.
