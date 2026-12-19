@@ -10,10 +10,12 @@ import triton.language as tl
 
 
 @triton.jit
-def _quantize_rows(X,Q,S,K:tl.constexpr,B:tl.constexpr):
+def _quantize_rows(X,Q,S,INV,K:tl.constexpr,B:tl.constexpr,SMOOTH:tl.constexpr):
     r=tl.program_id(0)
     k=tl.arange(0,B)
     a=tl.load(X+r*K+k,k<K,other=0).to(tl.float32)
+    if SMOOTH:
+        a=a*tl.load(INV+k,k<K,other=1.0)
     maximum=tl.max(tl.abs(a),axis=0)
     scale=tl.where(maximum==0,1.0,tl.div_rn(maximum,127.0))
     v=tl.div_rn(a,scale)
@@ -61,7 +63,7 @@ def _gemm(A,W,AS,WS,BIAS,Y,M,N,K:tl.constexpr,
              (m[:,None]<M)&(n[None,:]<N))
 
 
-def quantize_activations(x):
+def quantize_activations(x,inverse_scale=None):
     if (not x.is_cuda or x.dtype!=torch.float16 or x.ndim<1
             or not x.is_contiguous() or not 0<x.shape[-1]<=32768 or x.numel()==0):
         raise ValueError("Expected nonempty contiguous CUDA FP16 activations with bounded K")
@@ -70,28 +72,36 @@ def quantize_activations(x):
     q=torch.empty((m,k),device=x.device,dtype=torch.int8)
     s=torch.empty((m,),device=x.device,dtype=torch.float32)
     block=triton.next_power_of_2(k)
-    _quantize_rows[(m,)](x,q,s,k,block,num_warps=4 if block<=4096 else 8)
+    if inverse_scale is not None and (inverse_scale.shape!=(k,) or inverse_scale.dtype!=torch.float32
+            or inverse_scale.device!=x.device or not inverse_scale.is_contiguous()):
+        raise ValueError("Invalid FP32 inverse activation scale")
+    _quantize_rows[(m,)](x,q,s,inverse_scale if inverse_scale is not None else s,
+                        k,block,inverse_scale is not None,num_warps=4 if block<=4096 else 8)
     return q,s
 
 
 @torch.no_grad()
-def quantize_weights(weight,chunk_rows=4096):
+def quantize_weights(weight,chunk_rows=4096,input_scale=None):
     """Bound temporary FP32 quantization workspace, including huge LM heads."""
     from isocline_infer.models.quantization import quantize_per_channel_int8
     if weight.ndim!=2 or min(weight.shape)<=0 or chunk_rows<=0:
         raise ValueError("Invalid weight or chunk size")
     n,k=weight.shape
+    if input_scale is not None and (input_scale.shape!=(k,) or input_scale.dtype!=torch.float32
+            or input_scale.device!=weight.device or not bool((torch.isfinite(input_scale)&(input_scale>0)).all().item())):
+        raise ValueError("Invalid positive FP32 input scale")
     q=torch.empty((n,k),device=weight.device,dtype=torch.int8)
     s=torch.empty((n,),device=weight.device,dtype=torch.float32)
     for start in range(0,n,chunk_rows):
         end=min(start+chunk_rows,n)
-        a,b=quantize_per_channel_int8(weight[start:end])
+        block=weight[start:end] if input_scale is None else weight[start:end].float()*input_scale[None,:]
+        a,b=quantize_per_channel_int8(block)
         q[start:end].copy_(a)
         s[start:end].copy_(b)
     return q,s
 
 
-def linear(x,qweight,scales,bias=None,*,tile=(32,64,64,4,3),return_kernel=False):
+def linear(x,qweight,scales,bias=None,*,tile=(32,64,64,4,3),return_kernel=False,inverse_scale=None):
     """Inference-only, caller selects a tested fixed tile before capture.
 
     Input must be finite. Weight quantization and compilation are startup
@@ -114,7 +124,7 @@ def linear(x,qweight,scales,bias=None,*,tile=(32,64,64,4,3),return_kernel=False)
     if (bm not in (16,32,64) or bn not in (32,64,128)
             or bk not in (32,64,128) or warps not in (4,8) or stages not in (2,3)):
         raise ValueError("Untested tile geometry")
-    a,sa=quantize_activations(x)
+    a,sa=quantize_activations(x,inverse_scale)
     m=a.shape[0]
     out=torch.empty((m,n),device=x.device,dtype=torch.float16)
     handle=_gemm[(triton.cdiv(m,bm)*triton.cdiv(n,bn),)](
