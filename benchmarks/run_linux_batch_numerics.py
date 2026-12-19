@@ -123,6 +123,8 @@ def run_layout(torch, model, prompts, steps, prefill_width, decode_width, *,
         if any(s.length != len(prompts[i])+steps-1 for i,s in enumerate(states)):
             raise RuntimeError("Unexpected KV history length")
         graph=ex.decode_graphs.stats()
+        if ex.packed_batch_metadata:
+            graph["packed_batch_metadata"] = ex.memory_stats()["packed_batch_metadata"]
         if not graph["replays"] or graph["greedy_replays"]:
             raise RuntimeError("Expected logits graph replay, not captured argmax")
         return (teacher,reference,graph) if ref_mode else (rows,graph)
@@ -146,6 +148,8 @@ def main():
     p.add_argument("--baseline-dir",type=Path,required=True)
     p.add_argument("--output-dir",type=Path,required=True)
     p.add_argument("--repeat",type=int,choices=(1,2),default=1)
+    p.add_argument("--packed-metadata-parity",action="store_true",
+                   help="Compare packed metadata against original metadata at fixed 32/32 layout")
     a=p.parse_args()
     if sys.platform!="linux" or a.output_dir.exists():
         p.error("Linux and fresh output directory required")
@@ -176,9 +180,12 @@ def main():
     if any(len(ids)!=trial["prompt_tokens"] for ids in prompts):
         raise RuntimeError("Prompt tokenizer parity failed")
     a.output_dir.mkdir(parents=True)
+    layouts = {"packed_metadata_4096": (32,32)} if a.packed_metadata_parity else LAYOUTS
+    ref_width = 32 if a.packed_metadata_parity else 1
     meta=dict(schema=1,commit=subprocess.check_output(["git","rev-parse","HEAD"],cwd=ROOT,text=True).strip(),
               model=str(model_path),runtime=runtime,workload_sha256=digest(manifest),
-              case=trial["id"],prompt_ids_sha256=digest(prompts),layouts=LAYOUTS,
+              case=trial["id"],prompt_ids_sha256=digest(prompts),layouts=layouts,
+              reference_layout=[ref_width,ref_width],
               scope="offline teacher-forced logits; no throughput or HTTP parity claim",
               complete=False,results={})
     save(a.output_dir/"summary.json",meta)
@@ -186,12 +193,15 @@ def main():
         model=load_model(model_path,weight_quantization="fp16").eval()
         preload_cuda_extensions()
         with torch.inference_mode():
-            teacher,ref,graph=run_layout(torch,model,prompts,trial["cap"],1,1)
+            os.environ["ISOCLINE_INFER_PACKED_BATCH_METADATA"]="0"
+            teacher,ref,graph=run_layout(torch,model,prompts,trial["cap"],ref_width,ref_width)
             save(a.output_dir/"reference_tokens.json",dict(prompt_ids_sha256=digest(prompts),
                                                          teacher_tokens_step_major=teacher))
             meta["reference_graph"]=graph
             meta["reference_stop_token_predictions"]=sum(t in tok.stop_token_ids for step in teacher for t in step)
-            for name,(prefill,decode) in LAYOUTS.items():
+            for name,(prefill,decode) in layouts.items():
+                if a.packed_metadata_parity:
+                    os.environ["ISOCLINE_INFER_PACKED_BATCH_METADATA"]="1"
                 print(f"=== {name}: prefill={prefill} decode={decode} ===",flush=True)
                 rows,graph=run_layout(torch,model,prompts,trial["cap"],prefill,decode,
                                       teacher=teacher,reference=ref)
@@ -202,7 +212,15 @@ def main():
                 print(json.dumps({k:v for k,v in report.items() if k not in ("graph","mismatch_rows")}),flush=True)
                 save(a.output_dir/"summary.json",meta)
             meta["complete"]=True
-            meta["serial_repeat_exact"]=meta["results"]["serial_repeat"]["exact_logit_rows"]==len(prompts)*trial["cap"]
+            if a.packed_metadata_parity:
+                result=meta["results"]["packed_metadata_4096"]
+                meta["packed_metadata_exact"]=(
+                    result["exact_logit_rows"]==len(prompts)*trial["cap"] and
+                    result["graph"].get("packed_batch_metadata",{}).get("builds")==trial["cap"])
+                if not meta["packed_metadata_exact"]:
+                    raise RuntimeError("Fixed-layout packed metadata parity or activation failed")
+            else:
+                meta["serial_repeat_exact"]=meta["results"]["serial_repeat"]["exact_logit_rows"]==len(prompts)*trial["cap"]
     except Exception as exc:
         meta["error"]=repr(exc)
         raise

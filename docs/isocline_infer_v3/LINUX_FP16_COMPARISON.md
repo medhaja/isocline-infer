@@ -399,3 +399,59 @@ the exact-output gate. No performance timings or thresholds are imposed
 here and no production defaults change. The serial repeat provides a
 same-shape determinism control. After this, repeat-budget runs and
 independent quality checks are needed before any production change.
+
+### Owner-run numerical diagnostic (December 20, 2026)
+
+Commit `a8991520d255fac768421352fc1fafc10e22f64f`.
+Archive SHA-256 `9ff7a16a35282fe30cfc1150b8a40488df502edca02a35488606379bbe2f6dd3`.
+All 6144 raw checkpoints match the recomputed metrics and stored teacher
+token IDs. Same original workload digest, C32 repeat 1, no reference
+stop-token predictions.
+
+| Prefill/decode group | Top1 mismatches / 1024 | Maximum relative RMSE | Mean top5 overlap |
+|---|---:|---:|---:|
+| 1/1 serial repeat | 0 | 0 | 1.00000 |
+| 32/1 | 6 | 0.006211 | 0.99805 |
+| 1/32 | 3 | 0.006764 | 0.99746 |
+| 2/32 | 3 | 0.005487 | 0.99746 |
+| 16/32 | 4 | 0.006182 | 0.99746 |
+| 32/32 | 2 | 0.005230 | 0.99766 |
+
+Serial repeat was exactly equal on all 1024 rows. 32/32 minimum cosine
+0.9999877; both mismatches had reference margins <=0.015625; maximum
+mismatch reference margin across any layout was 0.03125. All differing
+top1 pairs retain top5 overlap of 1 on those checkpoints. This supports
+a batch-geometry numerical explanation on this workload, but does not
+prove semantic parity, attribute a particular arithmetic operator, or
+qualify the fast scheduler profile for release. Do not change strict
+output gate or publish as an exact-output result.
+
+## Packed batch metadata experiment (owner GPU validation pending)
+
+The 256-budget host diagnostic showed median 3.36 ms batch build for
+pure 32-row shapes. The original batch builder creates one device
+read-slot tensor per request, plus separate token, position, write and
+last-index tensors. `ISOCLINE_INFER_PACKED_BATCH_METADATA=1` opts in to
+host-side planning from the authoritative allocated physical block
+tables, packs all values once into one int64 device tensor, then uses
+contiguous non-overlapping views. This removes repeated device tensor
+constructions and per-position physical slot method calls (it does not
+prove the count of actual DMA operations). Only exact CUDA FP16
+`PagedKVCache` is eligible; compressed cache and other dtypes retain
+the original implementation. No production flag or default budget
+change, no changes to graph capture, allocation, cache writes or model
+arithmetic. Packed-build counters enable runtime activation verification.
+
+Tests compare randomized fragmented/shared block-table metadata against
+the original per-position definition, invalid mappings, exact device
+metadata, same-layout mixed/eager/graph logits and allocator cleanup.
+Before HTTP timing, run `run_linux_batch_numerics --packed-metadata-parity`
+at fixed 32/32 on the original prompt subset; require all 1024 full-vocab
+logit rows bit-exact vs original metadata and 32 packed builds. Then
+`run_linux_metadata_ablation` brackets the packed profile with two
+original metadata profiles, all with 4096 token budget, equal cache
+capacity, reference attention and fixed workload. Verify packed builds
+equal scheduler iterations. Optional C16/C32 separate host diagnostics
+compare Build timings; the instrumented trials are not throughput
+measurements. The existing strict text and reference drift gate remains
+in place. An independent quality oracle and repeated runs remain pending.

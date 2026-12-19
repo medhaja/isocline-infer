@@ -40,11 +40,23 @@ class BatchedModelExecutor(PrefixModelExecutor):
         )
         self.graph_greedy = os.environ.get("ISOCLINE_INFER_GRAPH_GREEDY", "0") == "1"
         self.profile = os.environ.get("ISOCLINE_INFER_PROFILE", "0") == "1"
+        from isocline_infer.memory.paged_cache import PagedKVCache
+        self.packed_batch_metadata = (
+            os.environ.get("ISOCLINE_INFER_PACKED_BATCH_METADATA", "0") == "1"
+            and self.device.type == "cuda"
+            and type(self.cache) is PagedKVCache
+            and self.cache.dtype == torch.float16
+        )
+        self.packed_metadata_builds = 0
+        self.packed_metadata_values = 0
 
     def memory_stats(self):
         stats = super().memory_stats()
         if self.decode_graphs is not None:
             stats["decode_graphs"] = self.decode_graphs.stats()
+        if self.packed_batch_metadata:
+            stats["packed_batch_metadata"] = dict(
+                builds=self.packed_metadata_builds, int64_values=self.packed_metadata_values)
         return stats
 
     def additional_blocks(self, state, count):
@@ -69,6 +81,13 @@ class BatchedModelExecutor(PrefixModelExecutor):
         )
 
     def build_batch(self, items):
+
+        if self.packed_batch_metadata:
+            from isocline_infer.engine.packed_metadata import build_packed_batch
+            batch, count = build_packed_batch(self.cache, items, self.device)
+            self.packed_metadata_builds += 1
+            self.packed_metadata_values += count
+            return batch
 
         token_ids = []
 
