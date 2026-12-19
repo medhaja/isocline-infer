@@ -455,3 +455,63 @@ equal scheduler iterations. Optional C16/C32 separate host diagnostics
 compare Build timings; the instrumented trials are not throughput
 measurements. The existing strict text and reference drift gate remains
 in place. An independent quality oracle and repeated runs remain pending.
+
+### Owner-run packed metadata results (December 20, 2026)
+
+Commit `87cc7809cb08db677c9f30b13a3adf82e2e256ac`. Archive SHA-256
+`b4b6527b91debae2565f778ca75f4a4e7dc13146abe55a9090bce03c4d610e9d`.
+30 GPU/CPU pytest tests passed; full same-32/32 model diagnostic passed
+all 1024 full-vocabulary rows bitwise, with 32 packed metadata builds.
+All three throughput profiles completed 256 measured requests and 106
+warmups each, verified 1024x16 blocks, no preemptions. All recomputed
+wave counters and report comparison agree; packed profile 3036/3036
+scheduler iterations used the new path.
+
+| Concurrency | Reference before TPS | Packed TPS | Reference after TPS |
+|---:|---:|---:|---:|
+| 1 | 142.35 | 143.73 | 140.66 |
+| 4 | 417.57 | 345.04 | 336.23 |
+| 16 | 957.43 | 941.47 | 946.72 |
+| 32 | 1009.90 | 1449.91 | 1351.76 |
+
+C32 packed rate 1449.91 TPS, identical rendered texts vs both references
+for all 64 requests, pooled reference median 1217.50 TPS. The two C32
+reference medians differ by 33.9%, so even that promising gain is not
+repeat-qualified. No candidate passed the strict gate. Peak GPU-wide
+memory 1913/1913/1883 MiB. No new default.
+
+Separately instrumented C32 pure-shape medians: Build 2.865 -> 0.955 ms,
+ForwardHost 0.740 -> 1.480 ms, SyncWait 9.810 -> 9.825 ms, Total
+13.535 -> 12.575 ms (60 logged steps each). C16 Build 1.610 -> 0.610 ms.
+These are wall-time stage observations, not independent kernel durations.
+Graph metadata host timing for the two diagnostic runs was ~89.69 vs
+197.11 ms in total; stage timing shifts can include changed synchronization.
+The next experiment removes the per-row device-copy launches from the
+reused graph metadata update, rather than altering model arithmetic.
+
+## Fused graph metadata update (GPU compilation/validation pending)
+
+Experimental `ISOCLINE_INFER_FUSED_GRAPH_METADATA=1` requires packed
+batch metadata, padded graphs, reusable metadata and the exact CUDA FP16
+dense paged KV cache. On pure decode batches, the packed device buffer
+also contains validated read-offset and length descriptors. The new CUDA
+extension updates the existing graph-owned token IDs, positions, write
+slots, last indices, padded read slots and validity mask with a single
+kernel on the current stream. Dummy rows use distinct pre-reserved
+scratch slots with exactly one valid read; masked real suffixes repeat
+the first historical slot, matching the existing updater. Graph addresses
+stay fixed. First capture, eager batches, unsupported/disabled paths,
+compressed KV and allocator logic are unchanged. Extension loads at
+graph manager initialization, never during graph capture. Metadata shape
+and device checks and bounds guard are included; malformed internal
+descriptor data is an error, not a silent fallback.
+
+GPU tests compare exact metadata, scratch/padded rows, fixed addresses
+and non-default stream behavior; same-layout graph logits must be
+bitwise equal. `run_linux_batch_numerics --fused-graph-parity` requires
+1024/1024 exact full-vocab rows vs packed-only 32/32, and all reuse
+updates taking the fused path. Then run
+`run_linux_metadata_ablation --fused-graph-ablation` at 4096 tokens with
+packed-only reference bookends, fixed workload, actual activation
+counters and optional separate C16/C32 timing. No default changes.
+The CUDA extension has not been compiled in the host workspace.

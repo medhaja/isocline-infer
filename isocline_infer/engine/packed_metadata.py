@@ -33,12 +33,15 @@ def plan_metadata(cache, items):
     return tokens, positions, writes, last, reads, segments
 
 
-def build_packed_batch(cache, items, device):
+def build_packed_batch(cache, items, device, *, include_graph_rows=False):
     import torch
     from isocline_infer.engine.batch import BatchSegment, PackedBatch
     tokens, positions, writes, last, reads, specs = plan_metadata(cache,items)
     n, count = len(tokens),len(last)
-    flat = torch.tensor(tokens+positions+writes+last+reads,device=device,dtype=torch.long)
+    graph_rows = (include_graph_rows and n == count and n > 0 and
+                  all(end-start == 1 and past > 0 for _,start,end,past,_,_ in specs))
+    descriptors = ([spec[-2] for spec in specs]+[spec[-1] for spec in specs]) if graph_rows else []
+    flat = torch.tensor(tokens+positions+writes+last+reads+descriptors,device=device,dtype=torch.long)
     read_base = 3*n+count
     segments = [BatchSegment(request_id=request_id,start=start,end=end,
                               past_length=past,read_slots=flat.narrow(0,read_base+off,length))
@@ -46,5 +49,6 @@ def build_packed_batch(cache, items, device):
     batch = PackedBatch(input_ids=flat.narrow(0,0,n).unsqueeze(0),
                         positions=flat.narrow(0,n,n),
                         write_slots=flat.narrow(0,2*n,n),
-                        last_indices=flat.narrow(0,3*n,count),segments=segments)
+                        last_indices=flat.narrow(0,3*n,count),segments=segments,
+                        packed_graph_metadata=flat if graph_rows else None)
     return batch, flat.numel()

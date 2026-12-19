@@ -148,6 +148,8 @@ def main():
     p.add_argument("--baseline-dir",type=Path,required=True)
     p.add_argument("--output-dir",type=Path,required=True)
     p.add_argument("--repeat",type=int,choices=(1,2),default=1)
+    p.add_argument("--fused-graph-parity",action="store_true",
+                   help="Compare fused graph updates against packed metadata at fixed 32/32 layout")
     p.add_argument("--packed-metadata-parity",action="store_true",
                    help="Compare packed metadata against original metadata at fixed 32/32 layout")
     a=p.parse_args()
@@ -180,8 +182,11 @@ def main():
     if any(len(ids)!=trial["prompt_tokens"] for ids in prompts):
         raise RuntimeError("Prompt tokenizer parity failed")
     a.output_dir.mkdir(parents=True)
-    layouts = {"packed_metadata_4096": (32,32)} if a.packed_metadata_parity else LAYOUTS
-    ref_width = 32 if a.packed_metadata_parity else 1
+    if a.fused_graph_parity and a.packed_metadata_parity:
+        p.error("Choose one exact-layout diagnostic")
+    layouts = ({"fused_graph_4096":(32,32)} if a.fused_graph_parity else
+               {"packed_metadata_4096": (32,32)} if a.packed_metadata_parity else LAYOUTS)
+    ref_width = 32 if a.packed_metadata_parity or a.fused_graph_parity else 1
     meta=dict(schema=1,commit=subprocess.check_output(["git","rev-parse","HEAD"],cwd=ROOT,text=True).strip(),
               model=str(model_path),runtime=runtime,workload_sha256=digest(manifest),
               case=trial["id"],prompt_ids_sha256=digest(prompts),layouts=layouts,
@@ -193,7 +198,8 @@ def main():
         model=load_model(model_path,weight_quantization="fp16").eval()
         preload_cuda_extensions()
         with torch.inference_mode():
-            os.environ["ISOCLINE_INFER_PACKED_BATCH_METADATA"]="0"
+            os.environ["ISOCLINE_INFER_PACKED_BATCH_METADATA"]=str(int(a.fused_graph_parity))
+            os.environ["ISOCLINE_INFER_FUSED_GRAPH_METADATA"]="0"
             teacher,ref,graph=run_layout(torch,model,prompts,trial["cap"],ref_width,ref_width)
             save(a.output_dir/"reference_tokens.json",dict(prompt_ids_sha256=digest(prompts),
                                                          teacher_tokens_step_major=teacher))
@@ -202,6 +208,8 @@ def main():
             for name,(prefill,decode) in layouts.items():
                 if a.packed_metadata_parity:
                     os.environ["ISOCLINE_INFER_PACKED_BATCH_METADATA"]="1"
+                if a.fused_graph_parity:
+                    os.environ["ISOCLINE_INFER_FUSED_GRAPH_METADATA"]="1"
                 print(f"=== {name}: prefill={prefill} decode={decode} ===",flush=True)
                 rows,graph=run_layout(torch,model,prompts,trial["cap"],prefill,decode,
                                       teacher=teacher,reference=ref)
@@ -212,7 +220,14 @@ def main():
                 print(json.dumps({k:v for k,v in report.items() if k not in ("graph","mismatch_rows")}),flush=True)
                 save(a.output_dir/"summary.json",meta)
             meta["complete"]=True
-            if a.packed_metadata_parity:
+            if a.fused_graph_parity:
+                result=meta["results"]["fused_graph_4096"]
+                g=result["graph"]
+                meta["fused_graph_exact"]=(result["exact_logit_rows"]==len(prompts)*trial["cap"]
+                    and g["fused_metadata_updates"]==g["metadata_reuse_updates"]>0)
+                if not meta["fused_graph_exact"]:
+                    raise RuntimeError("Fixed-layout fused graph parity or activation failed")
+            elif a.packed_metadata_parity:
                 result=meta["results"]["packed_metadata_4096"]
                 meta["packed_metadata_exact"]=(
                     result["exact_logit_rows"]==len(prompts)*trial["cap"] and

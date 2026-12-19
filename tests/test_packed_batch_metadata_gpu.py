@@ -60,8 +60,9 @@ def test_metadata_exact(monkeypatch):
 @torch.inference_mode()
 def test_same_shape_logit_parity(monkeypatch,graphs):
     m=model()
-    def run(packed):
+    def run(packed,fused=False):
         setup(monkeypatch,packed,graphs)
+        monkeypatch.setenv("ISOCLINE_INFER_FUSED_GRAPH_METADATA",str(int(fused)))
         ex=BatchedModelExecutor(m,num_blocks=64,block_size=16)
         assert ex.packed_batch_metadata==packed
         a,b,c=(ex.create_request(i) for i in ("a","b","c"))
@@ -79,6 +80,8 @@ def test_same_shape_logit_parity(monkeypatch,graphs):
                 assert ex.memory_stats()["packed_batch_metadata"]["builds"]==len(rows)
             if graphs:
                 assert ex.decode_graphs.replays>=2
+                if fused:
+                    assert ex.decode_graphs.fused_metadata_updates==ex.decode_graphs.metadata_reuse_updates>0
             return rows
         finally:
             for state in (a,b,c):
@@ -88,6 +91,10 @@ def test_same_shape_logit_parity(monkeypatch,graphs):
     ref=run(False); candidate=run(True)
     for a,b in zip(ref,candidate):
         torch.testing.assert_close(a,b,rtol=0,atol=0)
+    if graphs:
+        fused=run(True,True)
+        for a,b in zip(candidate,fused):
+            torch.testing.assert_close(a,b,rtol=0,atol=0)
 
 
 def test_other_dtype_falls_back(monkeypatch):

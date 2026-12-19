@@ -44,6 +44,8 @@ class PackedBatch:
 
     segments: list[BatchSegment]
 
+    packed_graph_metadata: torch.Tensor | None = None
+
     @property
     def num_tokens(self):
         return self.input_ids.shape[1]

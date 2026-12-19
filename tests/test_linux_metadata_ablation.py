@@ -25,3 +25,18 @@ class MetadataAblationTests(unittest.TestCase):
         m["scheduler"]["kv"]["packed_batch_metadata"]["builds"]=9
         with self.assertRaises(RuntimeError):
             verify_activation("packed_metadata",m)
+
+
+    def test_fused_ablation(self):
+        a=overrides("reference_before",fused_ablation=True)
+        b=overrides("fused_graph",fused_ablation=True)
+        self.assertEqual(a["ISOCLINE_INFER_PACKED_BATCH_METADATA"],"1")
+        self.assertEqual(b,{**a,"ISOCLINE_INFER_FUSED_GRAPH_METADATA":"1"})
+        self.assertIn("--fused-graph-ablation",command("fused_graph","/model",8011,fused_ablation=True))
+        m=dict(scheduler=dict(iterations=10,kv=dict(
+            packed_batch_metadata=dict(builds=10,int64_values=100),
+            decode_graphs=dict(fused_metadata_enabled=True,fused_metadata_updates=8,metadata_reuse_updates=8))))
+        self.assertEqual(verify_activation("fused_graph",m,True)["fused_updates"],8)
+        m["scheduler"]["kv"]["decode_graphs"]["fused_metadata_updates"]=7
+        with self.assertRaises(RuntimeError):
+            verify_activation("fused_graph",m,True)

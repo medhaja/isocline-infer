@@ -136,7 +136,7 @@ class GraphEntry:
 
 
 @torch.inference_mode()
-def update_static_metadata(entry, batch, scratch):
+def update_static_metadata(entry, batch, scratch, *, fused_extension=None):
     """Refresh a captured entry in place, on the replay stream.
 
     Each real row gets its own historical slots and masked suffix. Each dummy
@@ -155,6 +155,13 @@ def update_static_metadata(entry, batch, scratch):
     if any(not 0 < length <= width for length in lengths):
         raise ValueError("Invalid graph context length")
     static = entry.batch
+    flat = batch.packed_graph_metadata
+    if fused_extension is not None and flat is not None and scratch is not None:
+        if flat.numel() != 6*n + sum(lengths):
+            raise ValueError("Invalid fused graph metadata layout")
+        fused_extension.update(flat,scratch,static.input_ids,static.positions,
+                               static.write_slots,static.last_indices,entry.slots,entry.valid,n)
+        return True
     static.input_ids[:, :n].copy_(batch.input_ids)
     static.positions[:n].copy_(batch.positions)
     static.write_slots[:n].copy_(batch.write_slots)
@@ -182,6 +189,7 @@ def update_static_metadata(entry, batch, scratch):
     lengths.extend([1] * extra)
     lens = torch.tensor(lengths, device=rows.device, dtype=torch.long)
     torch.lt(entry.columns[None, :], lens[:, None], out=entry.valid)
+    return False
 
 
 class BatchedDecodeGraphs:
@@ -204,6 +212,18 @@ class BatchedDecodeGraphs:
         self.scratch = cache.reserve_graph_scratch(max(BATCH_SIZES)) if self.padded else None
         self.reuse_metadata = os.environ.get("ISOCLINE_INFER_REUSE_GRAPH_METADATA", "0") == "1"
         self.metadata_reuse_updates = 0
+        self.fused_metadata = (self.reuse_metadata and self.padded
+            and torch.device(device).type == "cuda"
+            and os.environ.get("ISOCLINE_INFER_PACKED_BATCH_METADATA", "0") == "1"
+            and os.environ.get("ISOCLINE_INFER_FUSED_GRAPH_METADATA", "0") == "1")
+        if self.fused_metadata:
+            from isocline_infer.memory.paged_cache import PagedKVCache
+            self.fused_metadata = type(cache) is PagedKVCache and cache.dtype == torch.float16
+        self.fused_metadata_updates = 0
+        self.fused_metadata_extension = None
+        if self.fused_metadata:
+            from isocline_infer.kernels.fused_graph_metadata import load_extension
+            self.fused_metadata_extension = load_extension()
         self.greedy_replays = 0
         self.greedy_rows = 0
         self.cloned_output_bytes = 0
@@ -241,6 +261,8 @@ class BatchedDecodeGraphs:
             "cloned_output_bytes": self.cloned_output_bytes,
             "metadata_reuse_enabled": self.reuse_metadata,
             "metadata_reuse_updates": self.metadata_reuse_updates,
+            "fused_metadata_enabled": self.fused_metadata,
+            "fused_metadata_updates": self.fused_metadata_updates,
             "max_context_padding_ratio": (self.max_context_padding_ratio
                 if math.isfinite(self.max_context_padding_ratio) else "inf"),
             "context_buckets": list(self.context_buckets),
@@ -330,7 +352,9 @@ class BatchedDecodeGraphs:
         entry = self.entries.get(key)
         reused = self.reuse_metadata and entry is not None
         if reused:
-            update_static_metadata(entry, batch, self.scratch)
+            fused = update_static_metadata(entry, batch, self.scratch,
+                                           fused_extension=self.fused_metadata_extension)
+            self.fused_metadata_updates += int(fused)
             self.metadata_reuse_updates += 1
         else:
             batch, slots, valid = prepare_padded_batch(batch, key[0], key[1], self.scratch)

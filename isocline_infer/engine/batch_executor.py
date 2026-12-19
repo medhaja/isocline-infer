@@ -84,7 +84,8 @@ class BatchedModelExecutor(PrefixModelExecutor):
 
         if self.packed_batch_metadata:
             from isocline_infer.engine.packed_metadata import build_packed_batch
-            batch, count = build_packed_batch(self.cache, items, self.device)
+            batch, count = build_packed_batch(self.cache, items, self.device,
+                include_graph_rows=(self.decode_graphs is not None and self.decode_graphs.fused_metadata))
             self.packed_metadata_builds += 1
             self.packed_metadata_values += count
             return batch
