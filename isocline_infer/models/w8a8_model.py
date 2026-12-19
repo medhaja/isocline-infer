@@ -38,7 +38,7 @@ def eligible(x,w,sig):
 
 
 class AdaptiveW8A8Linear(nn.Linear):
-    def __init__(self,original,kind):
+    def __init__(self,original,kind,input_scale=None):
         if type(original) is not nn.Linear or original.bias is not None or original.weight.requires_grad:
             raise ValueError("Expected frozen bias-free dense Linear")
         super().__init__(original.in_features,original.out_features,bias=False,
@@ -47,7 +47,8 @@ class AdaptiveW8A8Linear(nn.Linear):
         self.kind=kind
         self.sig=signature(self.weight)
         if self.sig is None: raise ValueError("Weights must track version")
-        q,s=quantize_weights(self.weight)
+        q,s=quantize_weights(self.weight,input_scale=input_scale)
+        self.register_buffer("w8a8_inverse",None if input_scale is None else input_scale.reciprocal().contiguous(),persistent=False)
         self.register_buffer("w8a8_weight",q,persistent=False)
         self.register_buffer("w8a8_scales",s,persistent=False)
         self.eval()
@@ -58,11 +59,11 @@ class AdaptiveW8A8Linear(nn.Linear):
                 or x.device!=self.w8a8_weight.device or self.w8a8_scales.dtype!=torch.float32):
             return super().forward(x)
         _STATS[self.kind+"_calls"]+=1
-        return linear(x,self.w8a8_weight,self.w8a8_scales,tile=tile)
+        return linear(x,self.w8a8_weight,self.w8a8_scales,tile=tile,inverse_scale=self.w8a8_inverse)
 
 
 class PackedW8A8GateUp(nn.Module):
-    def __init__(self,gate,up):
+    def __init__(self,gate,up,input_scale=None):
         super().__init__()
         if any(type(m) is not nn.Linear or m.bias is not None or m.weight.requires_grad
                for m in (gate,up)):
@@ -71,7 +72,8 @@ class PackedW8A8GateUp(nn.Module):
         if self.gate_sig is None or self.up_sig is None:
             raise ValueError("Weights must track version")
         with torch.no_grad():
-            q,s=quantize_weights(torch.cat((gate.weight,up.weight),dim=0))
+            q,s=quantize_weights(torch.cat((gate.weight,up.weight),dim=0),input_scale=input_scale)
+        self.register_buffer("w8a8_inverse",None if input_scale is None else input_scale.reciprocal().contiguous(),persistent=False)
         self.register_buffer("w8a8_weight",q,persistent=False)
         self.register_buffer("w8a8_scales",s,persistent=False)
         self.eval()
@@ -83,11 +85,11 @@ class PackedW8A8GateUp(nn.Module):
                 or self.w8a8_scales.dtype!=torch.float32):
             return None
         _STATS["gate_up_calls"]+=1
-        return packed_swiglu(linear(x,self.w8a8_weight,self.w8a8_scales,tile=tile))
+        return packed_swiglu(linear(x,self.w8a8_weight,self.w8a8_scales,tile=tile,inverse_scale=self.w8a8_inverse))
 
 
 @torch.no_grad()
-def enable_w8a8(model,mode):
+def enable_w8a8(model,mode,*,smoothing=None):
     if mode not in MODES[1:]:
         raise ValueError("Unsupported W8A8 mode")
     cfg=model.config
@@ -96,17 +98,27 @@ def enable_w8a8(model,mode):
     w=model.lm_head.weight
     if model.training or not w.is_cuda or w.dtype!=torch.float16 or torch.cuda.get_device_capability(w.device)!=(8,6):
         raise ValueError("Expected frozen FP16 SM86 model")
-    if mode in ("head","combined"):
-        model.lm_head=AdaptiveW8A8Linear(model.lm_head,"head")
+    smooth=mode.startswith("smooth_")
+    base_mode=mode.removeprefix("smooth_")
+    if smooth!=(smoothing is not None):
+        raise ValueError("Smoothed modes require explicit calibrated scales")
+    scales={} if smoothing is None else smoothing
+    expected=({"head"} if base_mode in ("head","combined") else set())
+    if base_mode in ("mlp","combined"):
+        expected.update(f"{i}.{kind}" for i in range(24) for kind in ("gate_up","down"))
+    if smooth and set(scales)!=expected:
+        raise ValueError("Calibrated projection set mismatch")
+    if base_mode in ("head","combined"):
+        model.lm_head=AdaptiveW8A8Linear(model.lm_head,"head",scales.get("head"))
         if cfg.tie_word_embeddings and model.lm_head.weight is not model.model.embed_tokens.weight:
             raise RuntimeError("Tied embedding identity lost")
-    if mode in ("mlp","combined"):
-        for layer in model.model.layers:
+    if base_mode in ("mlp","combined"):
+        for index,layer in enumerate(model.model.layers):
             m=layer.mlp
-            m.w8a8_gate_up=PackedW8A8GateUp(m.gate_proj,m.up_proj)
-            m.down_proj=AdaptiveW8A8Linear(m.down_proj,"down")
+            m.w8a8_gate_up=PackedW8A8GateUp(m.gate_proj,m.up_proj,scales.get(f"{index}.gate_up"))
+            m.down_proj=AdaptiveW8A8Linear(m.down_proj,"down",scales.get(f"{index}.down"))
     count=sum(b.numel()*b.element_size() for name,b in model.named_buffers()
-              if name.endswith(("w8a8_weight","w8a8_scales")))
+              if name.endswith(("w8a8_weight","w8a8_scales","w8a8_inverse")))
     model.w8a8_mode=mode
     print(f"[Isocline Infer] W8A8 experimental mode: {mode}; additional_bytes={count}",flush=True)
     return count
