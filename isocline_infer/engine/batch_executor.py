@@ -57,6 +57,9 @@ class BatchedModelExecutor(PrefixModelExecutor):
         if self.packed_batch_metadata:
             stats["packed_batch_metadata"] = dict(
                 builds=self.packed_metadata_builds, int64_values=self.packed_metadata_values)
+        if os.environ.get("ISOCLINE_INFER_BATCH_PREFILL", "off") != "off":
+            from isocline_infer.models.batched_prefill import stats as prefill_stats
+            stats["batched_prefill"] = prefill_stats()
         return stats
 
     def additional_blocks(self, state, count):
