@@ -1,13 +1,15 @@
 import asyncio
 import json
+import os
 import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from unittest.mock import patch
 
 from benchmarks.benchmark_cross_engine import (
     SSE, compare_reports, digest, quantile, summarize, wave, workloads,
 )
-from benchmarks.run_linux_fp16_comparison import command
+from benchmarks.run_linux_fp16_comparison import command, configure_linux_threading
 
 
 def feed(state, count=4, prompt=128, finish="length"):
@@ -139,6 +141,13 @@ class CrossBenchTests(unittest.TestCase):
             server.shutdown()
             server.server_close()
             thread.join(timeout=2)
+
+    def test_mkl_threading_layer(self):
+        with patch.dict(os.environ, {"MKL_THREADING_LAYER":"INTEL",
+                                     "MKL_SERVICE_FORCE_INTEL":"1"}):
+            configure_linux_threading()
+            self.assertEqual(os.environ["MKL_THREADING_LAYER"], "GNU")
+            self.assertNotIn("MKL_SERVICE_FORCE_INTEL", os.environ)
 
     def test_vllm_flags(self):
         cmd = command("vllm","/model",8011)

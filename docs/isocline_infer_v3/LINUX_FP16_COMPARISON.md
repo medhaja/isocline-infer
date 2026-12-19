@@ -76,6 +76,8 @@ export PATH="$CUDA_HOME/bin:$PATH"
 export CUDA_VISIBLE_DEVICES=0
 export TORCH_CUDA_ARCH_LIST=8.6
 export MAX_JOBS=1
+export MKL_THREADING_LAYER=GNU
+unset MKL_SERVICE_FORCE_INTEL
 export TORCH_EXTENSIONS_DIR="$HOME/.cache/torch_extensions/isocline_linux_cu126"
 python -m unittest discover -s tests -p test_cross_engine_benchmark.py -v
 python -u -m benchmarks.run_linux_fp16_comparison \
@@ -92,8 +94,22 @@ python -m benchmarks.benchmark_cross_engine --url http://127.0.0.1:8011 \
   --model qwen2.5-0.5b --manifest /path/to/workload.json --output new_report.json
 ```
 
-Fifteen host tests cover manifest determinism, SSE parser, accounting,
-qualified comparisons, launch flag construction and a mock loopback HTTP wave. Actual CUDA/HTTP
+Sixteen host tests cover manifest determinism, SSE parser, accounting,
+qualified comparisons, launch flag construction, MKL threading configuration
+and a mock loopback HTTP wave. Actual CUDA/HTTP
 runs, vLLM 0.9.1 flag compatibility, tokenizer lengths and GPU sampling
 remain owner-run validation. SGLang is not installed or included in the
 initial orchestrated run.
+
+### Linux Conda MKL/OpenMP startup issue
+
+The owner's initial comparison passed all 15 original host tests but
+the CUDA probe child exited before either server started: mkl-service
+reported that MKL_THREADING_LAYER=INTEL conflicted with libgomp. The
+parent's transformers/NumPy import can introduce the inherited setting.
+The runner now selects the GNU threading layer before numeric imports
+and children, removes any inherited MKL_SERVICE_FORCE_INTEL override
+rather than suppressing the conflict, and records the setting in the
+summary. This applies equally to both benchmark servers and does not
+modify the user's Conda packages or shell configuration. No GPU timing
+or performance result exists from the failed initial attempt.

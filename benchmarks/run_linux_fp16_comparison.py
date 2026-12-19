@@ -19,6 +19,17 @@ PORT = 8011
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def configure_linux_threading():
+    """Keep Conda MKL and PyTorch on the same GNU OpenMP runtime.
+
+    Call before importing transformers/NumPy or spawning any CUDA/server
+    process; changing this after MKL initialization is too late.
+    The setting is local to this benchmark process and its children.
+    """
+    os.environ["MKL_THREADING_LAYER"] = "GNU"
+    os.environ.pop("MKL_SERVICE_FORCE_INTEL", None)
+
+
 def available(port):
     with socket.socket() as sock:
         sock.settimeout(.5)
@@ -156,6 +167,8 @@ def main():
     p.add_argument("--startup-timeout", type=float, default=1200)
     p.add_argument("--serve-isocline", action="store_true", help=argparse.SUPPRESS)
     a = p.parse_args()
+    if sys.platform == "linux":
+        configure_linux_threading()
     if a.serve_isocline:
         iso_serve(a.model_path, a.port)
         return
@@ -189,7 +202,7 @@ def main():
     meta = dict(schema=1, commit=subprocess.check_output(["git","rev-parse","HEAD"],
                 cwd=ROOT,text=True).strip(), **probe,
                 vllm=version("vllm"), transformers=version("transformers"),
-                model=str(model),
+                model=str(model), mkl_threading_layer=os.environ["MKL_THREADING_LAYER"],
                 workload_sha256=digest(manifest), engines=[], complete=False)
     save(a.output_dir/"summary.json", meta)
     for engine in a.engines:
