@@ -3,6 +3,7 @@ import argparse
 import asyncio
 import json
 import os
+import re
 from pathlib import Path
 import signal
 import socket
@@ -117,6 +118,54 @@ def stop_group(proc):
     proc.wait(timeout=10)
 
 
+def vllm_capacity(log):
+    """Use realized post-init capacity, never the requested override."""
+    block_values = [int(v.replace(",", "")) for v in re.findall(
+        r"initialization after num_gpu_blocks is:\s*([\d,]+)", log)]
+    slot_values = [int(v.replace(",", "")) for v in re.findall(
+        r"GPU KV cache size:\s*([\d,]+) tokens", log)]
+    blocks = block_values[-1] if block_values else None
+    slots = slot_values[-1] if slot_values else None
+    verified = (len(set(block_values)) == 1 and len(set(slot_values)) == 1
+                and blocks is not None and slots == blocks*16 and blocks > 0)
+    return dict(source="vllm_post_initialization_log", observed_blocks=blocks,
+                observed_slots=slots, verified=verified)
+
+
+def isocline_capacity(metrics):
+    scheduler = metrics.get("scheduler", {})
+    kv = scheduler.get("kv", {})
+    free, used = kv.get("free_blocks"), kv.get("used_physical_blocks")
+    if any(type(v) is not int or v < 0 for v in (free, used)):
+        return dict(source="isocline_scheduler_metrics", verified=False)
+    blocks = free+used
+    return dict(source="isocline_scheduler_metrics", observed_blocks=blocks,
+                observed_slots=blocks*16, verified=blocks > 0,
+                preemptions=scheduler.get("preemptions"),
+                peak_running_requests=scheduler.get("peak_running_requests"))
+
+
+def capacity_matched(records):
+    """Strictly verify the requested 1024x16 pool for *both* engines."""
+    return ({r["engine"] for r in records} == {"vllm", "isocline"} and
+            all(r.get("capacity", {}).get("verified") is True and
+                r["capacity"].get("observed_blocks") == 1024 and
+                r["capacity"].get("observed_slots") == 16384 for r in records))
+
+
+def capture_capacity(engine, port, folder):
+    try:
+        if engine == "vllm":
+            return vllm_capacity((folder/"server.log").read_text(encoding="utf-8", errors="replace"))
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open(f"http://127.0.0.1:{port}/metrics", timeout=5) as response:
+            metrics = json.load(response)
+        save(folder/"final_server_metrics.json", metrics)
+        return isocline_capacity(metrics)
+    except (OSError, ValueError, TypeError) as exc:
+        return dict(verified=False, error=repr(exc))
+
+
 def run_engine(engine, model, port, folder, manifest, startup_timeout):
     if not available(port):
         raise RuntimeError("Port already occupied; existing server left untouched")
@@ -140,6 +189,7 @@ def run_engine(engine, model, port, folder, manifest, startup_timeout):
                                               manifest, folder/"report.json"))
                 record["complete"] = report["complete"]
                 record["all_fixed_budget"] = report["all_fixed_budget"]
+                record["capacity"] = capture_capacity(engine, port, folder)
             finally:
                 stop_group(proc)
     except Exception as exc:
@@ -219,6 +269,15 @@ def main():
         reports = {name:json.loads((a.output_dir/name/"report.json").read_text())
                    for name in a.engines}
         meta["comparison"] = compare_reports(reports)
+        meta["capacity_matched"] = capacity_matched(meta["engines"])
+        meta["comparison_scope"] = ("workload_and_capacity_matched" if meta["capacity_matched"]
+                                    else "workload_matched_only")
+        for row in meta["comparison"]:
+            row["matched_capacity_qualified"] = (row["fixed_budget_qualified"] and
+                                                 meta["capacity_matched"])
+        if len(a.engines) > 1 and not meta["capacity_matched"]:
+            print("WARNING: Actual KV capacities not verified as matched; "
+                  "ratios are workload-only comparisons.", flush=True)
     save(a.output_dir/"summary.json", meta)
     print(json.dumps(meta, indent=2), flush=True)
     if not meta["complete"]:

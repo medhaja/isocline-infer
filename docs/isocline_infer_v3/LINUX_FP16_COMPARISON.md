@@ -19,7 +19,7 @@ Identical Qwen2.5-0.5B-Instruct HF snapshot
   No comparable performance data or claim yet. INT4 profile requires a
   Linux/PyTorch-specific dispatch calibration before use.
 
-## Matched-capacity track
+## Requested matched-capacity track
 
 This new opt-in benchmark does not modify runtime or default configurations.
 It starts one server at a time on local port 8011. Same snapshot, FP16
@@ -28,9 +28,10 @@ weights/KV, max 32 running sequences, 256 batched tokens, 16-token blocks,
 and a 2048-token combined context cap. vLLM chunked prefill is enabled;
 the internal scheduling and graph strategies are intentionally engine
 specific. vLLM's generation config is set to vLLM defaults to prevent
-implicit HF repetition penalties in the greedy workload. Check the emitted
-server logs to confirm capacity and actual runtime options; the script does
-not independently parse/verify vLLM internal cache counters.
+implicit HF repetition penalties in the greedy workload. Check the emitted server logs to confirm actual runtime options. The
+runner now verifies post-initialization vLLM capacity and Isocline scheduler
+metrics before labeling a comparison capacity-matched. Merely requesting an
+override is not proof of realized capacity.
 
 Default workload: prompt 128 tokens, output cap 32, C=1,4,16,32,
 32 measured requests per trial, two trials, with a separate C-request
@@ -94,9 +95,9 @@ python -m benchmarks.benchmark_cross_engine --url http://127.0.0.1:8011 \
   --model qwen2.5-0.5b --manifest /path/to/workload.json --output new_report.json
 ```
 
-Sixteen host tests cover manifest determinism, SSE parser, accounting,
+Nineteen host tests cover manifest determinism, SSE parser, accounting,
 qualified comparisons, launch flag construction, MKL threading configuration
-and a mock loopback HTTP wave. Actual CUDA/HTTP
+a mock loopback HTTP wave, and capacity-verification mismatch cases. Actual CUDA/HTTP
 runs, vLLM 0.9.1 flag compatibility, tokenizer lengths and GPU sampling
 remain owner-run validation. SGLang is not installed or included in the
 initial orchestrated run.
@@ -113,3 +114,55 @@ rather than suppressing the conflict, and records the setting in the
 summary. This applies equally to both benchmark servers and does not
 modify the user's Conda packages or shell configuration. No GPU timing
 or performance result exists from the failed initial attempt.
+
+## Owner-run FP16 comparison (December 20, 2026)
+
+Measured benchmark commit: 80111fcab1a842fc7e55d4dd90ab47bb14e8b132.
+Archive SHA-256: 154592f0dd2a6813b9eb184f77af1799ae5e401a611a6b1ed1af5a6846debf23.
+Canonical workload SHA-256: d116fcf311137eebcd288767a81e70c2824122b42364883fea3c2acff4cf6374.
+
+Both reports complete, same workload digest, all eight measured waves per
+engine fixed-output-budget qualified; 256/256 successes (8,192 generated
+tokens and 32,768 input tokens) per engine, 106 successful warmups each.
+Every measured request reported exactly 128 input and 32 output tokens
+and length finish. No request failures or early EOS. Two trials per
+concurrency, median of trial rates below. These are owner-supplied results,
+not cloud GPU measurements.
+
+| Concurrency | vLLM output TPS | Isocline output TPS | Isocline/vLLM | vLLM median trial TTFT p50 (ms) | Isocline median trial TTFT p50 (ms) |
+|---:|---:|---:|---:|---:|---:|
+| 1 | 184.75 | 140.95 | 0.763 | 15.15 | 25.25 |
+| 4 | 585.94 | 348.29 | 0.594 | 29.26 | 68.48 |
+| 16 | 1499.96 | 527.33 | 0.352 | 64.40 | 182.78 |
+| 32 | 1698.34 | 475.17 | 0.280 | 247.03 | 625.90 |
+
+GPU-wide observed samples: vLLM 5139 MiB peak (79 samples), Isocline
+1801 MiB peak (45 samples). Both sampled idle baselines 72 MiB.
+These are sampled GPU-wide totals, not peak allocated tensor memory.
+Reported startup including profile-specific cache/compilation state:
+vLLM 59.02 s, Isocline 7.00 s; not a matched cold-start comparison.
+Both reached approximately 80 W in sampled power. Fixed engine order and
+different compilation/clock histories remain limitations.
+
+**Capacity check failed retrospectively.** vLLM 0.9.1 V1 logs claimed an
+override from 18,220 blocks to 1,024 but then reported 291,520 KV tokens and
+the initialized block count of 18,220, consistent with 16 tokens per block.
+Isocline's printed launcher configuration requested 1,024 blocks (16,384
+tokens); its runtime metrics were not collected in this initial run.
+The successful completion of all requests proves equivalent token workloads,
+not equal KV capacity. Neither the smaller Isocline GPU memory footprint
+nor the throughput ratio is a matched-capacity efficiency claim. The
+updated runner preserves workload-qualified ratios but explicitly separates
+`matched_capacity_qualified` and records the actual post-init values or
+unverified status; additional capacity-gated GPU validation is pending.
+The observed maximum theoretical demand at C32 (32*160=5120 tokens)
+is below both configured pools, but this by itself does not identify the
+source of the throughput gap.
+
+The Isocline rate plateau and drop from C16 to C32 motivate profiling
+the scheduler, graph replay, prefill and decode attention. vLLM logs show
+V1 FlashAttention and Inductor graph compilation; Isocline uses the
+existing native norm/SwiGLU paths with its reference attention profile.
+These are observed implementation differences, not proven bottlenecks.
+Next compare SGLang on the *same saved workload*, then test attention
+and scheduling changes independently using repeated qualified runs.

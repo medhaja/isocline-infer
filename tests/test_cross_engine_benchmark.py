@@ -9,7 +9,9 @@ from unittest.mock import patch
 from benchmarks.benchmark_cross_engine import (
     SSE, compare_reports, digest, quantile, summarize, wave, workloads,
 )
-from benchmarks.run_linux_fp16_comparison import command, configure_linux_threading
+from benchmarks.run_linux_fp16_comparison import (
+    command, configure_linux_threading, vllm_capacity, isocline_capacity, capacity_matched,
+)
 
 
 def feed(state, count=4, prompt=128, finish="length"):
@@ -148,6 +150,31 @@ class CrossBenchTests(unittest.TestCase):
             configure_linux_threading()
             self.assertEqual(os.environ["MKL_THREADING_LAYER"], "GNU")
             self.assertNotIn("MKL_SERVICE_FORCE_INTEL", os.environ)
+
+
+    def test_capacity_override_ignored(self):
+        log = ("Overriding num_gpu_blocks=18220 with num_gpu_blocks_override=1024\n"
+               "GPU KV cache size: 291,520 tokens\n"
+               "Engine 000: vllm cache_config_info with initialization after num_gpu_blocks is: 18220")
+        cap = vllm_capacity(log)
+        self.assertTrue(cap["verified"])
+        self.assertEqual(cap["observed_blocks"],18220)
+        iso = isocline_capacity({"scheduler":{"kv":{"free_blocks":1023,"used_physical_blocks":1}}})
+        self.assertFalse(capacity_matched([{"engine":"vllm","capacity":cap},
+                                          {"engine":"isocline","capacity":iso}]))
+
+    def test_capacity_verified(self):
+        cap = vllm_capacity("GPU KV cache size: 16,384 tokens\n"
+                            "initialization after num_gpu_blocks is: 1024")
+        iso = isocline_capacity({"scheduler":{"kv":{"free_blocks":1024,"used_physical_blocks":0}}})
+        self.assertTrue(capacity_matched([{"engine":"vllm","capacity":cap},
+                                         {"engine":"isocline","capacity":iso}]))
+
+    def test_capacity_unverified(self):
+        self.assertFalse(vllm_capacity("Overriding num_gpu_blocks=18220 with num_gpu_blocks_override=1024")["verified"])
+        self.assertFalse(vllm_capacity("GPU KV cache size: 291,520 tokens\n"
+                                       "initialization after num_gpu_blocks is: 1024")["verified"])
+        self.assertFalse(isocline_capacity({})["verified"])
 
     def test_vllm_flags(self):
         cmd = command("vllm","/model",8011)
