@@ -1,0 +1,112 @@
+"""Opt-in frozen inference prototype. Retain FP16 fallback weights.
+
+No default imports of Triton; only a dense SM86 Qwen2.5-0.5B load may enable
+this experiment. Static nonpersistent caches preserve original checkpoint
+keys and tied embedding. Parameter replacement/in-place updates invalidate
+cache use in eager calls. Never hot-swap any weights under a captured graph.
+"""
+from collections import Counter
+import torch
+from torch import nn
+from isocline_infer.models.w8a8_policy import MODES,select_tile
+from isocline_infer.kernels.w8a8_triton import linear,quantize_weights,packed_swiglu
+
+_STATS=Counter()
+
+
+def reset_stats():
+    _STATS.clear()
+
+
+def stats():
+    # Host calls/captures only; CUDA Graph replays do not increment Python counters.
+    return dict(_STATS)
+
+
+def signature(w):
+    try:
+        return (id(w),w._version,w.device,w.dtype)
+    except RuntimeError:
+        # Inference tensors do not track versions. Never cache those.
+        return None
+
+
+def eligible(x,w,sig):
+    return (sig is not None and signature(w)==sig and not torch.is_grad_enabled()
+            and not w.requires_grad and x.is_cuda and x.dtype==torch.float16
+            and x.device==w.device and x.is_contiguous())
+
+
+class AdaptiveW8A8Linear(nn.Linear):
+    def __init__(self,original,kind):
+        if type(original) is not nn.Linear or original.bias is not None or original.weight.requires_grad:
+            raise ValueError("Expected frozen bias-free dense Linear")
+        super().__init__(original.in_features,original.out_features,bias=False,
+                         device="meta",dtype=original.weight.dtype)
+        self.weight=original.weight
+        self.kind=kind
+        self.sig=signature(self.weight)
+        if self.sig is None: raise ValueError("Weights must track version")
+        q,s=quantize_weights(self.weight)
+        self.register_buffer("w8a8_weight",q,persistent=False)
+        self.register_buffer("w8a8_scales",s,persistent=False)
+        self.eval()
+
+    def forward(self,x):
+        tile=select_tile(self.kind,x.numel()//self.in_features)
+        if (tile is None or self.training or not eligible(x,self.weight,self.sig)
+                or x.device!=self.w8a8_weight.device or self.w8a8_scales.dtype!=torch.float32):
+            return super().forward(x)
+        _STATS[self.kind+"_calls"]+=1
+        return linear(x,self.w8a8_weight,self.w8a8_scales,tile=tile)
+
+
+class PackedW8A8GateUp(nn.Module):
+    def __init__(self,gate,up):
+        super().__init__()
+        if any(type(m) is not nn.Linear or m.bias is not None or m.weight.requires_grad
+               for m in (gate,up)):
+            raise ValueError("Expected frozen bias-free gate/up")
+        self.gate_sig,self.up_sig=signature(gate.weight),signature(up.weight)
+        if self.gate_sig is None or self.up_sig is None:
+            raise ValueError("Weights must track version")
+        with torch.no_grad():
+            q,s=quantize_weights(torch.cat((gate.weight,up.weight),dim=0))
+        self.register_buffer("w8a8_weight",q,persistent=False)
+        self.register_buffer("w8a8_scales",s,persistent=False)
+        self.eval()
+
+    def forward(self,x,gate,up):
+        tile=select_tile("gate_up",x.numel()//gate.in_features)
+        if (tile is None or self.training or not eligible(x,gate.weight,self.gate_sig)
+                or not eligible(x,up.weight,self.up_sig) or x.device!=self.w8a8_weight.device
+                or self.w8a8_scales.dtype!=torch.float32):
+            return None
+        _STATS["gate_up_calls"]+=1
+        return packed_swiglu(linear(x,self.w8a8_weight,self.w8a8_scales,tile=tile))
+
+
+@torch.no_grad()
+def enable_w8a8(model,mode):
+    if mode not in MODES[1:]:
+        raise ValueError("Unsupported W8A8 mode")
+    cfg=model.config
+    if (cfg.hidden_size,cfg.intermediate_size,cfg.num_hidden_layers,cfg.vocab_size)!=(896,4864,24,151936):
+        raise ValueError("Only measured Qwen2.5-0.5B geometry supported")
+    w=model.lm_head.weight
+    if model.training or not w.is_cuda or w.dtype!=torch.float16 or torch.cuda.get_device_capability(w.device)!=(8,6):
+        raise ValueError("Expected frozen FP16 SM86 model")
+    if mode in ("head","combined"):
+        model.lm_head=AdaptiveW8A8Linear(model.lm_head,"head")
+        if cfg.tie_word_embeddings and model.lm_head.weight is not model.model.embed_tokens.weight:
+            raise RuntimeError("Tied embedding identity lost")
+    if mode in ("mlp","combined"):
+        for layer in model.model.layers:
+            m=layer.mlp
+            m.w8a8_gate_up=PackedW8A8GateUp(m.gate_proj,m.up_proj)
+            m.down_proj=AdaptiveW8A8Linear(m.down_proj,"down")
+    count=sum(b.numel()*b.element_size() for name,b in model.named_buffers()
+              if name.endswith(("w8a8_weight","w8a8_scales")))
+    model.w8a8_mode=mode
+    print(f"[Isocline Infer] W8A8 experimental mode: {mode}; additional_bytes={count}",flush=True)
+    return count
