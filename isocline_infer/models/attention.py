@@ -1,5 +1,6 @@
 
 import math
+import os
 
 import torch
 from torch import nn
@@ -602,8 +603,22 @@ class Attention(nn.Module):
         else:
             outputs = []
 
-            # Attention remains request-specific.
-            for segment in batch.segments:
+            # Coalesce adjacent equal-length cold requests only. The
+            # experimental route never changes historical KV attention.
+            mode = os.environ.get("ISOCLINE_INFER_BATCH_PREFILL", "off")
+            if mode != "off":
+                from isocline_infer.models.batched_prefill import enabled, runs, group_attention
+                eligible = enabled(mode, q, cache)
+            else:
+                eligible = False
+            groups = (runs(batch.segments, num_tokens) if eligible else
+                      ((i, i+1, None) for i in range(len(batch.segments))))
+            for first, last, width in groups:
+                segment = batch.segments[first]
+                if width is not None:
+                    outputs.append(group_attention(q, k, v, segment.start,
+                        batch.segments[last-1].end, width, mode))
+                    continue
 
                 q_segment = q[
                     :, :, segment.start:segment.end, :
