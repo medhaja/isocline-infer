@@ -13,6 +13,7 @@ from torch import nn
 from safetensors import safe_open
 
 from isocline_infer.config import ModelConfig
+from isocline_infer.startup_trace import startup_event
 from isocline_infer.models.qwen import QwenForCausalLM
 from isocline_infer.models.int4_quantization import (
     Int4Linear, quantize_groupwise_int4, validate_group_size, _PROJECTIONS,
@@ -115,9 +116,11 @@ def load_streaming_int4(model_path,device="cuda",dtype=torch.float16,*,
     if device.type=="cuda" and device.index is None:
         device=torch.device("cuda",torch.cuda.current_device())
     path=Path(model_path)
+    startup_event("stream.config.begin", row_chunk=row_chunk, group_size=group_size)
     config=_check_config(path)
     paths=sorted(path.glob("model*.safetensors"))
     if not paths:raise FileNotFoundError("No Safetensors weight shards found")
+    startup_event("stream.meta.begin", shards=len(paths), layers=config.num_hidden_layers)
     with torch.device("meta"):
         model=QwenForCausalLM(config)
     expected=model.state_dict()
@@ -132,15 +135,20 @@ def load_streaming_int4(model_path,device="cuda",dtype=torch.float16,*,
             quant[prefix+".weight"]=(parent,leaf,prefix,linear.in_features,linear.bias is not None)
     # Validate complete source metadata before loading any model tensors.
     with ExitStack() as stack:
+        startup_event("stream.shards.open")
         files=[stack.enter_context(safe_open(str(p),framework="pt",device="cpu")) for p in paths]
         names=_index(files,expected,tied=config.tie_word_embeddings)
+        startup_event("stream.shards.indexed", tensors=len(names))
         if config.tie_word_embeddings and "lm_head.weight" in names:
             _check_tied(names,expected["model.embed_tokens.weight"].shape,device,dtype,row_chunk)
+        startup_event("stream.dispatch.begin")
         dispatch=prepare_int4_backend(device,dtype,group_size,backend=backend,profile_path=profile_path)
+        startup_event("stream.dispatch.end")
         dense={}
         consumed=set()
         # Quantize all decoder projections independently; retain packed buffers only.
         for name,(parent,leaf,prefix,k,has_bias) in quant.items():
+            startup_event("stream.packed.begin", tensor=name, shape=list(expected[name].shape))
             p,s=_packed(names[name].get_slice(name),expected[name].shape,
                         device,dtype,group_size,row_chunk)
             bias_name=prefix+".bias"
@@ -150,24 +158,31 @@ def load_streaming_int4(model_path,device="cuda",dtype=torch.float16,*,
             consumed.add(name)
             if has_bias:consumed.add(bias_name)
             del p,s,bias
+            startup_event("stream.packed.end", tensor=name)
         for name in expected:
             if name in consumed or (config.tie_word_embeddings and name=="lm_head.weight"):
                 continue
+            startup_event("stream.dense.begin", tensor=name, shape=list(expected[name].shape))
             dense[name]=_dense(names[name].get_slice(name),expected[name].shape,
                                device,dtype,max(row_chunk,4096))
+            startup_event("stream.dense.end", tensor=name)
         if config.tie_word_embeddings:
             dense["lm_head.weight"]=dense["model.embed_tokens.weight"]
         # Only packed buffers are absent from dense dict; all already materialized.
         expected_missing=set(model.state_dict())-set(dense)
+        startup_event("stream.materialize.begin")
         result=model.load_state_dict(dense,strict=False,assign=True)
         if set(result.missing_keys)!=expected_missing or result.unexpected_keys:
             raise RuntimeError("Unexpected state materialization mismatch")
         if config.tie_word_embeddings:model.tie_weights()
+        startup_event("stream.materialize.end")
     if any(t.is_meta for t in model.parameters()) or any(t.is_meta for t in model.buffers()):
         raise RuntimeError("Unmaterialized parameter or buffer")
     model.requires_grad_(False).eval()
+    startup_event("stream.activate.begin")
     count=enable_native_model_int4(model,dispatch) if dispatch is not None else 0
     if dispatch is not None and count!=len(quant):raise RuntimeError("Native activation incomplete")
+    startup_event("stream.ready", projections=len(quant), native=count)
     print(f"[Isocline Infer] Streaming INT4 load: {len(quant)} projections; native={count}; "
           f"group={group_size}; quantization rows/chunk={row_chunk}; shards={len(paths)}",flush=True)
     return model
