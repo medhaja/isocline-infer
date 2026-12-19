@@ -161,6 +161,10 @@ def load_model(
     model.requires_grad_(False)
     model.eval()
 
+    if (weight_quantization == "fp16" and
+            os.environ.get("ISOCLINE_INFER_PACKED_QKV", "0") == "1"):
+        enable_packed_qkv(model)
+
     if weight_quantization == "int8":
         from isocline_infer.models.quantization import quantize_model_int8
 
@@ -213,3 +217,20 @@ def load_model(
         quantize_native_mixed_model(model, mixed_plan)
 
     return model
+
+
+def enable_packed_qkv(model):
+    """Explicit opt-in; called after dense checkpoint load, before graphs."""
+    from isocline_infer.models.attention import Attention
+    modules = [m for m in model.modules() if isinstance(m, Attention)]
+    if len(modules) != 24 or any(
+            m.hidden_size != 896 or m.num_heads != 14 or m.num_kv_heads != 2
+            for m in modules):
+        raise ValueError("Packed QKV supports the measured 24-layer 0.5B geometry only")
+    w = modules[0].q_proj.weight
+    if not w.is_cuda or torch.cuda.get_device_capability(w.device) != (8, 6):
+        raise ValueError("Packed QKV supports SM86 CUDA only")
+    for m in modules:
+        m.pack_qkv()
+    print(f"[Isocline Infer] Packed QKV enabled: {len(modules)} layers; rows=1,8,32,512,4096",flush=True)
+    return len(modules)
