@@ -60,6 +60,9 @@ class BatchedModelExecutor(PrefixModelExecutor):
         if os.environ.get("ISOCLINE_INFER_BATCH_PREFILL", "off") != "off":
             from isocline_infer.models.batched_prefill import stats as prefill_stats
             stats["batched_prefill"] = prefill_stats()
+        if os.environ.get("ISOCLINE_INFER_EXPERIMENTAL_DECODE", "off") != "off":
+            from isocline_infer.models.experimental_decode import stats as experimental_stats
+            stats["experimental_decode"] = experimental_stats()
         mode = getattr(self.model, "w8a8_mode", "off")
         if mode != "off":
             from isocline_infer.models.w8a8_model import stats as w8a8_stats
