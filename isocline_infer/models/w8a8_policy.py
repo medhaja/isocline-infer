@@ -17,3 +17,21 @@ def select_tile(kind,m):
         if m<128 or m>4096: return None
         return T32 if m<512 else T64
     raise ValueError(kind)
+
+
+# Measured on SM86 with smoothed Qwen2.5-0.5B gate/up. Do not extrapolate
+# eager-prefill wins to 2048 (slower) or unmeasured mixed-batch geometries.
+FUSED_GATE_UP_TILES = {
+    16: (16,64,64,4,2),
+    32: (16,128,64,4,2),
+    64: (32,64,64,4,3),
+    128: (64,64,64,4,3),
+    256: (64,64,64,4,3),
+    512: (64,64,64,4,3),
+    1024: (64,64,64,4,3),
+    4096: (64,64,64,4,3),
+}
+
+
+def select_fused_gate_up_tile(m):
+    return FUSED_GATE_UP_TILES.get(m)
