@@ -6,10 +6,12 @@ keys and tied embedding. Parameter replacement/in-place updates invalidate
 cache use in eager calls. Never hot-swap any weights under a captured graph.
 """
 from collections import Counter
+import os
 import torch
 from torch import nn
-from isocline_infer.models.w8a8_policy import MODES,select_tile
+from isocline_infer.models.w8a8_policy import MODES,select_tile,select_fused_gate_up_tile
 from isocline_infer.kernels.w8a8_triton import linear,quantize_weights,packed_swiglu
+from isocline_infer.kernels.w8a8_fused_swiglu import fused_gate_up
 
 _STATS=Counter()
 
@@ -63,11 +65,15 @@ class AdaptiveW8A8Linear(nn.Linear):
 
 
 class PackedW8A8GateUp(nn.Module):
-    def __init__(self,gate,up,input_scale=None):
+    def __init__(self,gate,up,input_scale=None,*,fused=False):
         super().__init__()
         if any(type(m) is not nn.Linear or m.bias is not None or m.weight.requires_grad
                for m in (gate,up)):
             raise ValueError("Expected frozen bias-free gate/up")
+        if fused and (input_scale is None or
+                (gate.in_features,gate.out_features,up.in_features,up.out_features)!=(896,4864,896,4864)):
+            raise ValueError("Fused gate/up requires measured smoothed Qwen projection")
+        self.fused=bool(fused)
         self.gate_sig,self.up_sig=signature(gate.weight),signature(up.weight)
         if self.gate_sig is None or self.up_sig is None:
             raise ValueError("Weights must track version")
@@ -85,6 +91,14 @@ class PackedW8A8GateUp(nn.Module):
                 or self.w8a8_scales.dtype!=torch.float32):
             return None
         _STATS["gate_up_calls"]+=1
+        if self.fused:
+            m=x.numel()//gate.in_features
+            fused_tile=select_fused_gate_up_tile(m)
+            if fused_tile is not None:
+                _STATS["fused_gate_up_calls"]+=1
+                _STATS[f"fused_gate_up_m{m}_calls"]+=1
+                return fused_gate_up(x,self.w8a8_weight,self.w8a8_scales,tile=fused_tile,
+                                     inverse_scale=self.w8a8_inverse)
         return packed_swiglu(linear(x,self.w8a8_weight,self.w8a8_scales,tile=tile,inverse_scale=self.w8a8_inverse))
 
 
@@ -100,6 +114,12 @@ def enable_w8a8(model,mode,*,smoothing=None):
         raise ValueError("Expected frozen FP16 SM86 model")
     smooth=mode.startswith("smooth_")
     base_mode=mode.removeprefix("smooth_")
+    fused_flag=os.environ.get("ISOCLINE_INFER_W8A8_FUSED_GATE_UP","0")
+    if fused_flag not in ("0","1"):
+        raise ValueError("Fused gate/up must be 0 or 1")
+    fused=fused_flag=="1"
+    if fused and (not smooth or base_mode not in ("mlp","combined")):
+        raise ValueError("Fused gate/up only supported for smoothed MLP modes")
     if smooth!=(smoothing is not None):
         raise ValueError("Smoothed modes require explicit calibrated scales")
     scales={} if smoothing is None else smoothing
@@ -115,7 +135,7 @@ def enable_w8a8(model,mode,*,smoothing=None):
     if base_mode in ("mlp","combined"):
         for index,layer in enumerate(model.model.layers):
             m=layer.mlp
-            m.w8a8_gate_up=PackedW8A8GateUp(m.gate_proj,m.up_proj,scales.get(f"{index}.gate_up"))
+            m.w8a8_gate_up=PackedW8A8GateUp(m.gate_proj,m.up_proj,scales.get(f"{index}.gate_up"),fused=fused)
             m.down_proj=AdaptiveW8A8Linear(m.down_proj,"down",scales.get(f"{index}.down"))
     count=sum(b.numel()*b.element_size() for name,b in model.named_buffers()
               if name.endswith(("w8a8_weight","w8a8_scales","w8a8_inverse")))
