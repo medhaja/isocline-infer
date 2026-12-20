@@ -3,6 +3,7 @@ from functools import lru_cache
 from pathlib import Path
 
 VARIANTS = ((4, 1), (4, 2), (4, 4), (8, 2))
+REUSE_VARIANTS = ((4, 1, 2), (4, 2, 2), (4, 4, 2), (8, 1, 2), (8, 2, 2))
 
 
 @lru_cache(maxsize=1)
@@ -10,9 +11,9 @@ def load_extension():
     from torch.utils.cpp_extension import load
 
     root = Path(__file__).resolve().parent
-    return load(name="isocline_infer_w4a8_native_v2",
+    return load(name="isocline_infer_w4a8_native_v3",
                 sources=[str(root / "w4a8_native.cpp"), str(root / "w4a8_native.cu")],
-                extra_cuda_cflags=["-O3", "--fmad=false", "-lineinfo"], verbose=True)
+                extra_cuda_cflags=["-O3", "--fmad=false", "-lineinfo", "-Xptxas=-v"], verbose=True)
 
 
 def pack_weights(packed):
@@ -34,8 +35,10 @@ def linear(x, packed, scales, *, group_size=128, variant=(4, 2), inverse_scale=N
     from isocline_infer.kernels.w8a8_triton import quantize_activations
     if (not x.is_cuda or x.dtype != torch.float16 or not x.is_contiguous() or
             x.ndim < 1 or x.numel() == 0 or x.shape[-1] % 64 or
-            not 1 <= x.numel()//x.shape[-1] <= 32 or variant not in VARIANTS):
+            not 1 <= x.numel()//x.shape[-1] <= 32 or variant not in VARIANTS + REUSE_VARIANTS):
         raise ValueError("Native W4A8 requires contiguous FP16 decode M<=32")
+    if variant in REUSE_VARIANTS and x.numel()//x.shape[-1] < 17:
+        raise ValueError("Weight reuse requires M>=17")
     if torch.is_grad_enabled() and x.requires_grad:
         raise RuntimeError("Inference only")
     if torch.cuda.get_device_capability(x.device) != (8, 6):
