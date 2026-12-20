@@ -80,6 +80,11 @@ class AdaptiveW8A8Linear(nn.Linear):
                 or x.device!=self.w8a8_weight.device or self.w8a8_scales.dtype!=torch.float32):
             return super().forward(x)
         _STATS[self.kind+"_calls"]+=1
+        cache=getattr(self,"w4a8_cache",None)
+        if cache is not None:
+            native=cache(x,self.w8a8_inverse)
+            if native is not None:
+                return native
         tile=_tuned_tile(self.kind,x.numel()//self.in_features,self.w8a8_weight,self.w8a8_inverse,tile)
         return linear(x,self.w8a8_weight,self.w8a8_scales,tile=tile,inverse_scale=self.w8a8_inverse)
 
@@ -111,6 +116,11 @@ class PackedW8A8GateUp(nn.Module):
                 or self.w8a8_scales.dtype!=torch.float32):
             return None
         _STATS["gate_up_calls"]+=1
+        cache=getattr(self,"w4a8_cache",None)
+        if cache is not None and not self.fused:
+            native=cache(x,self.w8a8_inverse)
+            if native is not None:
+                return packed_swiglu(native)
         if self.fused:
             m=x.numel()//gate.in_features
             fused_tile=select_fused_gate_up_tile(m)
