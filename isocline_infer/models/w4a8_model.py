@@ -15,7 +15,7 @@ from isocline_infer.models.w8a8_model import (
 
 
 class PackedW4A8Cache(nn.Module):
-    def __init__(self,kind,raw,inverse):
+    def __init__(self,kind,raw,inverse,*,prequantized=None):
         super().__init__()
         from isocline_infer.kernels.w4a8_triton import quantize_weights
         from isocline_infer.kernels.w4a8_native import pack_weights
@@ -30,7 +30,15 @@ class PackedW4A8Cache(nn.Module):
         self.mode="off"
         self.calls=Counter()
         with torch.no_grad():
-            p,s=quantize_weights(raw,group_size=64,input_scale=inverse.reciprocal().contiguous())
+            if prequantized is None:
+                p,s=quantize_weights(raw,group_size=64,input_scale=inverse.reciprocal().contiguous())
+            else:
+                p,s=prequantized
+                if (p.shape!=(self.n,self.k//2) or p.dtype!=torch.uint8
+                        or s.shape!=(self.k//64,self.n) or s.dtype!=torch.float32
+                        or p.device!=raw.device or s.device!=raw.device
+                        or not p.is_contiguous() or not s.is_contiguous()):
+                    raise ValueError("Invalid calibrated W4A8 buffers")
             self.register_buffer("packed",pack_weights(p),persistent=False)
             self.register_buffer("scales",s,persistent=False)
         self.eval()
@@ -53,7 +61,7 @@ def _targets(model):
 
 
 @torch.no_grad()
-def prepare_w4a8(model):
+def prepare_w4a8(model,*,hessians=None,row_chunk=8192):
     from isocline_infer.kernels.w4a8_native import load_extension
     cfg=model.config
     if (model.training or getattr(model,"w8a8_mode",None)!="smooth_combined"
@@ -70,16 +78,30 @@ def prepare_w4a8(model):
     if cfg.tie_word_embeddings and model.lm_head.weight is not model.model.embed_tokens.weight:
         raise ValueError("Tied embedding identity changed")
     load_extension()  # compile before graph capture
-    prepared=[PackedW4A8Cache("head",model.lm_head.weight,model.lm_head.w8a8_inverse)]
-    for layer in model.model.layers:
+    calibration={}
+    if hessians is not None and set(hessians)!={"head"}|{f"{i}.gate_up" for i in range(24)}:
+        raise ValueError("Invalid Hessian projection set")
+    def build(kind,key,raw,module):
+        prequantized=None
+        if hessians is not None:
+            from isocline_infer.models.w4a8_calibration import quantize_hessian_w4
+            p,s,report=quantize_hessian_w4(raw,module.w8a8_weight,module.w8a8_scales,
+                                          module.w8a8_inverse,hessians[key],row_chunk=row_chunk)
+            calibration[key]=report
+            prequantized=(p,s)
+            print("W4A8 CALIBRATION",key,report,flush=True)
+        return PackedW4A8Cache(kind,raw,module.w8a8_inverse,prequantized=prequantized)
+    prepared=[build("head","head",model.lm_head.weight,model.lm_head)]
+    for index,layer in enumerate(model.model.layers):
         mlp=layer.mlp
         raw=torch.cat((mlp.gate_proj.weight,mlp.up_proj.weight),dim=0)
-        prepared.append(PackedW4A8Cache("gate_up",raw,mlp.w8a8_gate_up.w8a8_inverse))
+        prepared.append(build("gate_up",f"{index}.gate_up",raw,mlp.w8a8_gate_up))
         del raw
     # Attach only after every cache has been successfully built.
     for module,cache in zip(targets,prepared):
         module.w4a8_cache=cache
     model.w4a8_mode="off"
+    model.w4a8_calibration=calibration
     return sum(c.packed.numel()*c.packed.element_size()+c.scales.numel()*c.scales.element_size()
                for c in prepared)
 
