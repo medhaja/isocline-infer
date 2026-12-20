@@ -9,20 +9,39 @@ from collections import Counter
 import os
 import torch
 from torch import nn
-from isocline_infer.models.w8a8_policy import MODES,select_tile,select_fused_gate_up_tile
+from isocline_infer.models.w8a8_policy import (MODES,select_tile,select_fused_gate_up_tile,
+    TUNED_GEMM_FLAG,tuning_enabled,select_tuned_tile)
 from isocline_infer.kernels.w8a8_triton import linear,quantize_weights,packed_swiglu
 from isocline_infer.kernels.w8a8_fused_swiglu import fused_gate_up
 
 _STATS=Counter()
+_TUNED=Counter()
 
 
 def reset_stats():
     _STATS.clear()
+    _TUNED.clear()
 
 
 def stats():
     # Host calls/captures only; CUDA Graph replays do not increment Python counters.
     return dict(_STATS)
+
+
+def tuned_stats():
+    return dict(enabled=tuning_enabled(os.environ.get(TUNED_GEMM_FLAG,"0")),
+                host_calls=sum(_TUNED.values()),calls_by_shape=dict(_TUNED))
+
+
+def _tuned_tile(kind,m,qweight,inverse,base):
+    # Static dimensions only; no host readback or tuning during graph capture.
+    enabled=tuning_enabled(os.environ.get(TUNED_GEMM_FLAG,"0"))
+    tile=select_tuned_tile(kind,m,qweight.shape[1],qweight.shape[0],
+                           enabled=enabled,smoothed=inverse is not None)
+    if tile is not None and torch.cuda.get_device_capability(qweight.device)==(8,6):
+        _TUNED[f"{kind}:{m}"]+=1
+        return tile
+    return base
 
 
 def signature(w):
@@ -61,6 +80,7 @@ class AdaptiveW8A8Linear(nn.Linear):
                 or x.device!=self.w8a8_weight.device or self.w8a8_scales.dtype!=torch.float32):
             return super().forward(x)
         _STATS[self.kind+"_calls"]+=1
+        tile=_tuned_tile(self.kind,x.numel()//self.in_features,self.w8a8_weight,self.w8a8_inverse,tile)
         return linear(x,self.w8a8_weight,self.w8a8_scales,tile=tile,inverse_scale=self.w8a8_inverse)
 
 
@@ -99,11 +119,14 @@ class PackedW8A8GateUp(nn.Module):
                 _STATS[f"fused_gate_up_m{m}_calls"]+=1
                 return fused_gate_up(x,self.w8a8_weight,self.w8a8_scales,tile=fused_tile,
                                      inverse_scale=self.w8a8_inverse)
+        if not self.fused:
+            tile=_tuned_tile("gate_up",x.numel()//gate.in_features,self.w8a8_weight,self.w8a8_inverse,tile)
         return packed_swiglu(linear(x,self.w8a8_weight,self.w8a8_scales,tile=tile,inverse_scale=self.w8a8_inverse))
 
 
 @torch.no_grad()
 def enable_w8a8(model,mode,*,smoothing=None):
+    tuning_enabled(os.environ.get(TUNED_GEMM_FLAG,"0"))
     if mode not in MODES[1:]:
         raise ValueError("Unsupported W8A8 mode")
     cfg=model.config
