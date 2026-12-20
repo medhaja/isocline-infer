@@ -5,12 +5,12 @@ from benchmarks.run_real_w4a8 import main as run, baseline_tile, tiles, packed_r
 from benchmarks.run_gpu_roofline import event_timings, gpu_snapshot
 from benchmarks.run_paired_kv_gather import paired_summary
 from benchmarks.run_real_w8a8_gemm import bitwise
-from isocline_infer.kernels.w4a8_native import VARIANTS
+from isocline_infer.kernels.w4a8_native import VARIANTS, REUSE_VARIANTS
 
 DEFAULT_CASES = ("head:1", "head:16", "head:32", "gate_up:32")
 
 
-def rank(sweeps):
+def rank(sweeps, *, require_v2=False):
     if len(sweeps) != 2 or set(sweeps[0]["candidates"]) != set(sweeps[1]["candidates"]):
         raise ValueError("Require two matching sweeps")
     out = []
@@ -22,19 +22,30 @@ def rank(sweeps):
             continue
         gains = [r["vs_w8"]["speedup"] for r in rows]
         v1 = [r["vs_v1"]["speedup"] for r in rows]
+        if require_v2:
+            if any(not r.get("vs_v2", {}).get("stable") for r in rows):
+                continue
+            v2 = [r["vs_v2"]["speedup"] for r in rows]
+            if min(v2) <= 1.05:
+                continue
         if min(gains) > 1.05 and min(v1) > 1.05:
-            out.append(dict(candidate=name, variant=rows[0]["variant"],
-                            min_speedup=min(gains), speedups=gains,
-                            min_v1_speedup=min(v1), v1_speedups=v1))
+            entry = dict(candidate=name, variant=rows[0]["variant"],
+                         min_speedup=min(gains), speedups=gains,
+                         min_v1_speedup=min(v1), v1_speedups=v1)
+            if require_v2:
+                entry.update(min_v2_speedup=min(v2),v2_speedups=v2)
+            out.append(entry)
     return sorted(out, key=lambda r: r["min_speedup"], reverse=True)
 
 
-def benchmark_case(torch, kind, m, mod, packed, scales, g, panels, repeats, update):
+def benchmark_case(torch, kind, m, mod, packed, scales, g, panels, repeats, update, *, reuse=False):
     from isocline_infer.kernels.w8a8_triton import linear as w8linear
     from isocline_infer.kernels.w4a8_triton import linear as v1linear
     from isocline_infer.kernels.w4a8_native import pack_weights, linear, load_extension
     if not 1 <= m <= 32:
         raise ValueError("Native INT4 preflight only supports decode M<=32")
+    if reuse and m < 17:
+        raise ValueError("Reuse experiment requires 17<=M<=32")
     ext = load_extension()
     qw, sw, inv = mod.w8a8_weight, mod.w8a8_scales, mod.w8a8_inverse
     n, k = qw.shape
@@ -44,7 +55,8 @@ def benchmark_case(torch, kind, m, mod, packed, scales, g, panels, repeats, upda
     native = pack_weights(packed)
     # Choose the fastest V1 configuration on the current machine, rather
     # than comparing against an artificially slow unpacked reference.
-    variants = {"w%d_n%d" % v: v for v in VARIANTS}
+    variants = ({"w%d_n%d_m%d" % v: v for v in REUSE_VARIANTS} if reuse else
+                {"w%d_n%d" % v: v for v in VARIANTS})
     idx = torch.arange(min(n, 512), device=qw.device)*n//min(n, 512)
     sm = min(m, 8)
     def w8(x):
@@ -72,10 +84,23 @@ def benchmark_case(torch, kind, m, mod, packed, scales, g, panels, repeats, upda
                 raise RuntimeError("V1 tile drift")
             v1t[t] = event_timings(torch, lambda: v1(x, t), repeats, graph=True)
         best = min(v1t, key=lambda t: v1t[t]["median_ms"])
+        if reuse:
+            def v2(p, variant):
+                return linear(p,native,scales,group_size=g,variant=variant,inverse_scale=inv)
+            v2t = {}
+            for variant in VARIANTS:
+                if not bitwise(torch,v2(x,variant),v1refs[si]):
+                    raise RuntimeError("V2 baseline drift")
+                v2t[variant] = event_timings(torch,lambda: v2(x,variant),repeats,graph=True)
+            best_v2 = min(v2t,key=lambda v:v2t[v]["median_ms"])
         sweep = dict(v1_tiles=[dict(tile=t,timing=v1t[t]) for t in v1tiles], v1_tile=best,
                      w8_before=event_timings(torch, lambda: w8(x), repeats, graph=True),
                      v1_before=event_timings(torch, lambda: v1(x,best), repeats, graph=True),
                      candidates={})
+        if reuse:
+            sweep.update(v2_variants=[dict(variant=v,timing=v2t[v]) for v in VARIANTS],
+                         v2_variant=best_v2,
+                         v2_before=event_timings(torch,lambda: v2(x,best_v2),repeats,graph=True))
         for name in order:
             variant = variants[name]
             row = dict(variant=variant, status="pending")
@@ -103,15 +128,19 @@ def benchmark_case(torch, kind, m, mod, packed, scales, g, panels, repeats, upda
             sweep["candidates"][name] = row
             print(kind,m,"group",g,name,row["status"],row.get("timing",{}).get("median_ms"),flush=True)
             gc.collect()
+        if reuse:
+            sweep["v2_after"] = event_timings(torch,lambda: v2(x,best_v2),repeats,graph=True)
         sweep["v1_after"] = event_timings(torch, lambda: v1(x,best), repeats, graph=True)
         sweep["w8_after"] = event_timings(torch, lambda: w8(x), repeats, graph=True)
         for row in sweep["candidates"].values():
             if row["status"] == "ok":
                 row["vs_w8"] = paired_summary(sweep["w8_before"],sweep["w8_after"],row["timing"])
                 row["vs_v1"] = paired_summary(sweep["v1_before"],sweep["v1_after"],row["timing"])
+                if reuse:
+                    row["vs_v2"] = paired_summary(sweep["v2_before"],sweep["v2_after"],row["timing"])
         result["sweeps"].append(sweep)
         update(result)
-    result["ranked"] = rank(result["sweeps"])
+    result["ranked"] = rank(result["sweeps"],require_v2=reuse)
     result["gpu_after"] = gpu_snapshot()
     return result
 
