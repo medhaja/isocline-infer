@@ -16,7 +16,7 @@ def quantize_weights(weight,*,group_size=128,input_scale=None,chunk_rows=2048):
     """Pack adjacent K values (low nibble first); scales are [groups,N] FP32."""
     if (weight.ndim!=2 or weight.dtype!=torch.float16 or not weight.is_cuda
             or not weight.is_contiguous() or min(weight.shape)<=0 or chunk_rows<=0
-            or group_size not in (0,64,128)):
+            or group_size not in (0,16,32,64,128)):
         raise ValueError("Expected contiguous CUDA FP16 weight, supported groups")
     n,k=weight.shape
     g=k if group_size==0 else group_size
@@ -92,8 +92,13 @@ def _gemm(A,W,AS,WS,Y,M,N:tl.constexpr,K:tl.constexpr,
         acc=tl.full((BM,BN),0,tl.float32)
         for i in range(K//G):
             k=i*G+kk
-            a=tl.load(A+m[:,None]*K+k[None,:],(m[:,None]<M)&(k[None,:]<K),other=0)
+            # INT8 Tensor Core dot needs at least K32. For G16, zero the
+            # upper half of the fragment so the next group cannot leak in.
+            a=tl.load(A+m[:,None]*K+k[None,:],
+                      (m[:,None]<M)&(k[None,:]<K)&(kk[None,:]<G),other=0)
             w=_unpack(W,n,k,N,K)
+            if G < BK:
+                w=tl.where(kk[:,None]<G,w,0).to(tl.int8)
             d=tl.dot(a,w,out_dtype=tl.int32)
             sw=tl.load(WS+i*N+n,n<N,other=0)
             acc=acc+d.to(tl.float32)*sw[None,:]
@@ -107,7 +112,7 @@ def linear(x,packed,scales,*,group_size=128,tile=(32,64,128,4,2),
             or not x.is_contiguous() or packed.ndim!=2 or packed.dtype!=torch.uint8
             or not packed.is_contiguous() or packed.device!=x.device
             or scales.device!=x.device or scales.dtype!=torch.float32 or not scales.is_contiguous()
-            or group_size not in (0,64,128)):
+            or group_size not in (0,16,32,64,128)):
         raise ValueError("Invalid W4A8 geometry")
     if torch.is_grad_enabled() and x.requires_grad:
         raise RuntimeError("Inference only")
@@ -116,8 +121,8 @@ def linear(x,packed,scales,*,group_size=128,tile=(32,64,128,4,2),
     if min(n,k)<=0 or k>4864 or k!=x.shape[-1] or k%g or scales.shape!=(k//g,n):
         raise ValueError("Invalid packed K/scales")
     bm,bn,bk,warps,stages=tile
-    if (bm not in (16,32,64) or bn not in (32,64,128) or bk not in (64,128)
-            or (group_size and bk!=group_size) or warps not in (4,8) or stages not in (2,3)):
+    if (bm not in (16,32,64) or bn not in (32,64,128) or bk not in (32,64,128)
+            or (group_size and bk!=max(group_size,32)) or warps not in (4,8) or stages not in (2,3)):
         raise ValueError("Unsupported W4A8 tile")
     a,sa=quantize_activations(x,inverse_scale)
     m=a.shape[0]
