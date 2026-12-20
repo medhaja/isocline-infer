@@ -120,7 +120,8 @@ def parity(a,manifest,prior,proof,tuned,native,reuse,recheck,commit):
               heldout_sha256=digest(heldout),calibration=proof["calibration"],
               source_commits={k:v["commit"] for k,v in (("paired",proof),("tuned",tuned),
                     ("native",native),("reuse",reuse),("recheck",recheck))},
-              kernel_ready=ready,complete=False,qualified=[],quality_qualified=[],results={v:{} for v in MODES},
+              kernel_ready=ready,weight_method="full_hessian_w8_target" if a.calibrated else "maxabs",
+              complete=False,qualified=[],quality_qualified=[],results={v:{} for v in MODES},
               nll={},phase_timings={})
     def persist(): save(a.output_dir/"summary.json",meta)
     persist()
@@ -132,7 +133,18 @@ def parity(a,manifest,prior,proof,tuned,native,reuse,recheck,commit):
         preload_cuda_extensions()
         before=torch.cuda.memory_allocated()
         keys=set(model.state_dict())
-        added=prepare_w4a8(model)
+        if a.calibrated:
+            from isocline_infer.models.w4a8_calibration import collect_hessians
+            hessians,calibration=collect_hessians(model,a.model_path)
+            meta["w4a8_calibration"]=calibration
+            persist()
+            added=prepare_w4a8(model,hessians=hessians,row_chunk=a.calibration_row_chunk)
+            meta["w4a8_calibration"]["reconstruction"]=model.w4a8_calibration
+            del hessians
+            gc.collect()
+            torch.cuda.empty_cache()
+        else:
+            added=prepare_w4a8(model)
         if set(model.state_dict())!=keys:
             raise RuntimeError("W4A8 changed checkpoint keys")
         meta.update(additional_w4a8_bytes=added,allocated_delta=torch.cuda.memory_allocated()-before)
@@ -211,8 +223,10 @@ def main():
     for name in ("model-path","baseline-dir","paired-proof","tuned-proof","native-proof",
                  "reuse-proof","recheck-proof","output-dir"):
         p.add_argument("--"+name,type=Path,required=True)
+    p.add_argument("--calibrated",action="store_true",help="GPTQ-style full Hessian W8A8-target PTQ")
+    p.add_argument("--calibration-row-chunk",type=int,default=8192)
     a=p.parse_args()
-    if sys.platform!="linux" or a.output_dir.exists():
+    if sys.platform!="linux" or a.output_dir.exists() or not 1<=a.calibration_row_chunk<=32768:
         p.error("Linux and fresh output directory required")
     configure_linux_threading()
     a.model_path=a.model_path.resolve(strict=True)
