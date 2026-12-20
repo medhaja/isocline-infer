@@ -82,6 +82,14 @@ def measurement(q,kind,m,*,strict=True):
     return True
 
 
+def qualification_scope(group_size,head32_ready):
+    if group_size==64:
+        return MODES,{"head":head32_ready,"gate":True,"head_gate":head32_ready},"native"
+    if group_size in (16,32):
+        return ("head",),{"head":False},"triton_reference"
+    raise ValueError("Unsupported group size")
+
+
 def parity(a,manifest,prior,proof,tuned,native,reuse,recheck,commit):
     from run_isocline_infer_v2 import plan,clean_environment
     from isocline_infer.models.w8a8_policy import TUNED_GEMM_FLAG
@@ -112,7 +120,7 @@ def parity(a,manifest,prior,proof,tuned,native,reuse,recheck,commit):
     # Prior G64 M32 evidence was stable against W8/V2 but not V1.
     # Record the recheck separately; never qualify head when it fails.
     head32=measurement(recheck,"head",32)
-    ready={"head":head32,"gate":True,"head_gate":head32}
+    modes,ready,backend=qualification_scope(a.group_size,head32)
     a.output_dir.mkdir(parents=True)
     meta=dict(schema=1,scope="fixed-history logits, 992 actual next-token labels and warm executor timing; not HTTP or task quality",
               model=str(a.model_path),runtime=runtime,commit=commit,
@@ -121,7 +129,9 @@ def parity(a,manifest,prior,proof,tuned,native,reuse,recheck,commit):
               source_commits={k:v["commit"] for k,v in (("paired",proof),("tuned",tuned),
                     ("native",native),("reuse",reuse),("recheck",recheck))},
               kernel_ready=ready,weight_method="full_hessian_w8_target" if a.calibrated else "maxabs",
-              complete=False,qualified=[],quality_qualified=[],results={v:{} for v in MODES},
+              group_size=a.group_size,backend=backend,
+              quality_only=a.group_size!=64,
+              complete=False,qualified=[],quality_qualified=[],results={v:{} for v in modes},
               nll={},phase_timings={})
     def persist(): save(a.output_dir/"summary.json",meta)
     persist()
@@ -144,7 +154,7 @@ def parity(a,manifest,prior,proof,tuned,native,reuse,recheck,commit):
             gc.collect()
             torch.cuda.empty_cache()
         else:
-            added=prepare_w4a8(model)
+            added=prepare_w4a8(model,group_size=a.group_size)
         if set(model.state_dict())!=keys:
             raise RuntimeError("W4A8 changed checkpoint keys")
         meta.update(additional_w4a8_bytes=added,allocated_delta=torch.cuda.memory_allocated()-before)
@@ -158,7 +168,8 @@ def parity(a,manifest,prior,proof,tuned,native,reuse,recheck,commit):
             p=paired_stats()
             w=w8_stats()
             t=tuned_stats()
-            if (not check_calls(native_state,mode,b) or not activated(p,"paired",(f"{b}x256",))
+            if (native_state.get("backend")!=meta["backend"] or native_state.get("group_size")!=a.group_size
+                    or not check_calls(native_state,mode,b) or not activated(p,"paired",(f"{b}x256",))
                     or not regular_activation(w,False) or not t["enabled"]):
                 raise RuntimeError(f"Backend mismatch: native={native_state},paired={p},w8={w},tuned={t}")
             return dict(native=native_state,paired=p,w8=w,tuned=t)
@@ -168,7 +179,7 @@ def parity(a,manifest,prior,proof,tuned,native,reuse,recheck,commit):
             with torch.inference_mode():
                 teacher,ref,g0=run_layout(torch,model,prompts,32,b,b)
             a0=check("off",b)
-            for mode in MODES:
+            for mode in modes:
                 activate(mode)
                 with torch.inference_mode():
                     rows,g1=run_layout(torch,model,prompts,32,b,b,teacher=teacher,reference=ref)
@@ -183,7 +194,7 @@ def parity(a,manifest,prior,proof,tuned,native,reuse,recheck,commit):
                 del rows
             del ref
             gc.collect()
-        for mode in ("off",*MODES):
+        for mode in ("off",*modes):
             activate(mode)
             with torch.inference_mode():
                 r=actual_decode_nll(torch,model,heldout,prefix=128)
@@ -194,7 +205,7 @@ def parity(a,manifest,prior,proof,tuned,native,reuse,recheck,commit):
             meta["nll"][mode]=r
             persist()
             print("NLL",mode,r["nll"],r.get("delta_nll"),flush=True)
-        meta["quality_qualified"]=[mode for mode in MODES
+        meta["quality_qualified"]=[mode for mode in modes
             if all(r["passed"] for r in meta["results"][mode].values()) and meta["nll"][mode]["passed"]]
         meta["qualified"]=[mode for mode in meta["quality_qualified"] if ready[mode]]
         persist()
@@ -223,10 +234,11 @@ def main():
     for name in ("model-path","baseline-dir","paired-proof","tuned-proof","native-proof",
                  "reuse-proof","recheck-proof","output-dir"):
         p.add_argument("--"+name,type=Path,required=True)
+    p.add_argument("--group-size",type=int,choices=(16,32,64),default=64)
     p.add_argument("--calibrated",action="store_true",help="GPTQ-style full Hessian W8A8-target PTQ")
     p.add_argument("--calibration-row-chunk",type=int,default=8192)
     a=p.parse_args()
-    if sys.platform!="linux" or a.output_dir.exists() or not 1<=a.calibration_row_chunk<=32768:
+    if sys.platform!="linux" or a.output_dir.exists() or not 1<=a.calibration_row_chunk<=32768 or (a.calibrated and a.group_size!=64):
         p.error("Linux and fresh output directory required")
     configure_linux_threading()
     a.model_path=a.model_path.resolve(strict=True)
