@@ -99,6 +99,11 @@ def decode_attention(q, cache, layer_idx, metadata):
         if torch.is_grad_enabled():
             return fallback()
         return cache.native_decode(q, layer_idx, metadata)
+    if os.environ.get("ISOCLINE_INFER_EXPERIMENTAL_DECODE", "off") != "off":
+        from isocline_infer.models.experimental_decode import try_decode
+        experimental = try_decode(q, cache, layer_idx, metadata)
+        if experimental is not None:
+            return experimental
     if not NATIVE_PAGED_ATTENTION_ENABLED or torch.is_grad_enabled():
         return fallback()
     slots, valid = metadata
