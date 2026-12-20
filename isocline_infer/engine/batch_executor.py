@@ -65,8 +65,8 @@ class BatchedModelExecutor(PrefixModelExecutor):
             stats["experimental_decode"] = experimental_stats()
         mode = getattr(self.model, "w8a8_mode", "off")
         if mode != "off":
-            from isocline_infer.models.w8a8_model import stats as w8a8_stats
-            stats["w8a8"] = dict(mode=mode,host_calls=w8a8_stats())
+            from isocline_infer.models.w8a8_model import stats as w8a8_stats, tuned_stats
+            stats["w8a8"] = dict(mode=mode,host_calls=w8a8_stats(),tuned_gemm=tuned_stats())
         return stats
 
     def additional_blocks(self, state, count):
