@@ -88,6 +88,14 @@ def wave(torch, executor, prompts, teacher, index):
                 raise RuntimeError("KV blocks leaked")
 
 
+def load_profile_model(torch, loader, model_path):
+    # W8A8's cache signatures require version-tracked Parameters. no_grad
+    # avoids autograd without constructing versionless inference tensors.
+    # Explicitly disable inference mode even if the caller enabled it.
+    with torch.inference_mode(False), torch.no_grad():
+        return loader(model_path,weight_quantization="fp16").eval()
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--model-path", type=Path, required=True)
@@ -136,18 +144,18 @@ def main():
                 prompt_ids_sha256=digest(prompts),complete=False,waves=[],gpu_before=gpu_snapshot())
     save(a.output,meta)
     try:
+        model = load_profile_model(torch,load_model,model_path)
+        if getattr(model,"w8a8_mode","off")!=a.mode:
+            raise RuntimeError("Unexpected quantized model mode")
+        if a.mode=="smooth_combined":
+            actual=model.w8a8_calibration
+            expected=q["results"]["smooth_combined"]["calibration"]
+            if any(actual[k]!=expected[k] for k in ("calibration_sha256","alpha","projections","tokens")):
+                raise ValueError("Calibration mismatch")
+            meta["calibration"]=actual
+        preload_cuda_extensions()
+        ex = BatchedModelExecutor(model,num_blocks=1024,block_size=16)
         with torch.inference_mode():
-            model = load_model(model_path,weight_quantization="fp16").eval()
-            if getattr(model,"w8a8_mode","off")!=a.mode:
-                raise RuntimeError("Unexpected quantized model mode")
-            if a.mode=="smooth_combined":
-                actual=model.w8a8_calibration
-                expected=q["results"]["smooth_combined"]["calibration"]
-                if any(actual[k]!=expected[k] for k in ("calibration_sha256","alpha","projections","tokens")):
-                    raise ValueError("Calibration mismatch")
-                meta["calibration"]=actual
-            preload_cuda_extensions()
-            ex = BatchedModelExecutor(model,num_blocks=1024,block_size=16)
             meta["warmup"]=wave(torch,ex,prompts,teacher,0)
             meta["gpu_after_warmup"]=gpu_snapshot()
             if a.capture_nsys:
