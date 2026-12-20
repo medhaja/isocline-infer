@@ -177,7 +177,7 @@ def benchmark_case(torch,kind,m,mod,packed,scales,g,panels,repeats,update):
     return result
 
 
-def main(*, benchmark=benchmark_case, default_cases=DEFAULT_CASES, scope=None):
+def main(*, benchmark=benchmark_case, default_cases=DEFAULT_CASES, scope=None, groups=GROUPS):
     p=argparse.ArgumentParser(description=scope or __doc__)
     p.add_argument("--model-path",type=Path,required=True)
     p.add_argument("--baseline-dir",type=Path,required=True)
@@ -185,7 +185,7 @@ def main(*, benchmark=benchmark_case, default_cases=DEFAULT_CASES, scope=None):
     p.add_argument("--tuned-proof",type=Path,required=True)
     p.add_argument("--output-dir",type=Path,required=True)
     p.add_argument("--cases",nargs="+",default=default_cases)
-    p.add_argument("--groups",nargs="+",type=int,choices=GROUPS,default=GROUPS)
+    p.add_argument("--groups",nargs="+",type=int,choices=groups,default=groups)
     p.add_argument("--repeats",type=int,default=15)
     a=p.parse_args()
     if (sys.platform!="linux" or a.output_dir.exists() or not 1<=a.repeats<=100
@@ -234,7 +234,7 @@ def main(*, benchmark=benchmark_case, default_cases=DEFAULT_CASES, scope=None):
               commit=subprocess.check_output(["git","rev-parse","HEAD"],cwd=ROOT,text=True).strip(),
               workload_sha256=digest(manifest),prompt_sha256=[digest(p) for p in prompts],
               layer=LAYER,complete=False,reference="fastest qualified exact tuned W8A8 tiles when measured",
-              group_modes=a.groups,groups_scale="FP32 per-channel (0) or per K group (64/128)",
+              group_modes=a.groups,groups_scale="FP32 per-channel (0) or per K group",
               gpu_before=gpu_snapshot(),results={})
     def persist(): save(a.output_dir/"summary.json",meta)
     persist()
