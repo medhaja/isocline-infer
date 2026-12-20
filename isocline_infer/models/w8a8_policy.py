@@ -35,3 +35,27 @@ FUSED_GATE_UP_TILES = {
 
 def select_fused_gate_up_tile(m):
     return FUSED_GATE_UP_TILES.get(m)
+
+
+# Exact winners from real_w8a8_gemm_20261220_183015 (SM86, CUDA 12.6,
+# smoothed Qwen2.5-0.5B, two stable bracketed sweeps). No extrapolation.
+TUNED_GEMM_FLAG="ISOCLINE_INFER_W8A8_TUNED_GEMM"
+TUNED_GEMM_TILES={
+    ("head",1):(16,128,128,4,2),
+    ("head",16):(16,128,128,4,2),
+    ("head",32):(32,128,128,4,2),
+    ("gate_up",32):(32,64,128,4,2),
+}
+TUNED_GEMM_GEOMETRY={"head":(896,151936),"gate_up":(896,9728)}
+
+
+def tuning_enabled(value):
+    if value not in ("0","1"):
+        raise ValueError(f"{TUNED_GEMM_FLAG} must be 0 or 1")
+    return value=="1"
+
+
+def select_tuned_tile(kind,m,k,n,*,enabled,smoothed):
+    if not enabled or not smoothed or TUNED_GEMM_GEOMETRY.get(kind)!=(k,n):
+        return None
+    return TUNED_GEMM_TILES.get((kind,m))
