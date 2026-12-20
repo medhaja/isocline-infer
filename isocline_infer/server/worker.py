@@ -28,6 +28,7 @@ from isocline_infer.engine.scheduler_config import (
 from isocline_infer.engine.request import InferenceRequest
 
 from isocline_infer.server.config import ServerConfig
+from isocline_infer.server import idle_coalesce
 
 from isocline_infer.server.protocol import (
     RequestHandle,
@@ -81,6 +82,8 @@ class InferenceWorker:
         }
 
         self.scheduler_snapshot = {}
+        self.idle_coalesce_ms = idle_coalesce.parse_ms(os.environ.get(idle_coalesce.FLAG, "0"))
+        self.idle_coalesce_stats = idle_coalesce.new_stats(self.idle_coalesce_ms)
 
     def start(self):
 
@@ -557,7 +560,8 @@ class InferenceWorker:
 
                 # Wait for new work when idle.
 
-                if not active:
+                was_idle = not active
+                if was_idle:
 
                     if (
                         self.stop_event.is_set()
@@ -601,6 +605,18 @@ class InferenceWorker:
                         handle,
                         active
                     )
+
+                # Only a cold admission wave can wait. Continuous decoding
+                # and the default (0 ms) retain the existing behavior.
+                coalesced = idle_coalesce.collect(
+                    self.incoming, active, self._admit, self.stop_event,
+                    was_idle=was_idle, ms=self.idle_coalesce_ms,
+                    max_requests=self.config.max_running_requests,
+                    max_tokens=self.config.max_batched_tokens,
+                )
+                if coalesced is not None:
+                    with self.lock:
+                        idle_coalesce.record(self.idle_coalesce_stats, coalesced)
 
                 # Cancel expired or disconnected
                 # requests before GPU execution.
@@ -875,5 +891,7 @@ class InferenceWorker:
 
                 "fatal_error": self.fatal_error,
 
+                "idle_coalesce": dict(self.idle_coalesce_stats),
                 "scheduler": self.scheduler_snapshot
             }
+
