@@ -15,7 +15,7 @@ from isocline_infer.models.w8a8_model import (
 
 
 class PackedW4A8Cache(nn.Module):
-    def __init__(self,kind,raw,inverse,*,prequantized=None):
+    def __init__(self,kind,raw,inverse,*,prequantized=None,group_size=64):
         super().__init__()
         from isocline_infer.kernels.w4a8_triton import quantize_weights
         from isocline_infer.kernels.w4a8_native import pack_weights
@@ -24,22 +24,26 @@ class PackedW4A8Cache(nn.Module):
                 or inverse is None or inverse.dtype!=torch.float32
                 or inverse.device!=raw.device or signature(inverse) is None):
             raise ValueError("Require measured frozen smoothed CUDA projection")
+        if group_size not in (16,32,64) or (group_size!=64 and kind!="head"):
+            raise ValueError("Narrow-group reference path is head-only")
         self.kind=kind
+        self.group_size=group_size
+        self.backend="native" if group_size==64 else "triton_reference"
         self.k,self.n=GEOMETRY[kind]
         self.inverse_sig=signature(inverse)
         self.mode="off"
         self.calls=Counter()
         with torch.no_grad():
             if prequantized is None:
-                p,s=quantize_weights(raw,group_size=64,input_scale=inverse.reciprocal().contiguous())
+                p,s=quantize_weights(raw,group_size=group_size,input_scale=inverse.reciprocal().contiguous())
             else:
                 p,s=prequantized
                 if (p.shape!=(self.n,self.k//2) or p.dtype!=torch.uint8
-                        or s.shape!=(self.k//64,self.n) or s.dtype!=torch.float32
+                        or s.shape!=(self.k//group_size,self.n) or s.dtype!=torch.float32
                         or p.device!=raw.device or s.device!=raw.device
                         or not p.is_contiguous() or not s.is_contiguous()):
                     raise ValueError("Invalid calibrated W4A8 buffers")
-            self.register_buffer("packed",pack_weights(p),persistent=False)
+            self.register_buffer("packed",pack_weights(p) if group_size==64 else p,persistent=False)
             self.register_buffer("scales",s,persistent=False)
         self.eval()
 
@@ -50,8 +54,14 @@ class PackedW4A8Cache(nn.Module):
                 or not x.is_cuda or x.dtype!=torch.float16 or not x.is_contiguous()
                 or x.device!=self.packed.device or x.shape[-1]!=self.k):
             return None
-        from isocline_infer.kernels.w4a8_native import linear
-        out=linear(x,self.packed,self.scales,group_size=64,variant=variant,inverse_scale=inverse)
+        if self.backend=="native":
+            from isocline_infer.kernels.w4a8_native import linear
+            out=linear(x,self.packed,self.scales,group_size=64,variant=variant,inverse_scale=inverse)
+        else:
+            from isocline_infer.kernels.w4a8_triton import linear
+            m=x.numel()//self.k
+            tile=(16 if m<=16 else 32,64,32,4,2)
+            out=linear(x,self.packed,self.scales,group_size=self.group_size,tile=tile,inverse_scale=inverse)
         self.calls[f"{self.kind}:{x.numel()//self.k}"]+=1
         return out
 
@@ -61,8 +71,9 @@ def _targets(model):
 
 
 @torch.no_grad()
-def prepare_w4a8(model,*,hessians=None,row_chunk=8192):
-    from isocline_infer.kernels.w4a8_native import load_extension
+def prepare_w4a8(model,*,hessians=None,row_chunk=8192,group_size=64):
+    if group_size not in (16,32,64) or (group_size!=64 and hessians is not None):
+        raise ValueError("Narrow-group preflight uses maxabs calibration only")
     cfg=model.config
     if (model.training or getattr(model,"w8a8_mode",None)!="smooth_combined"
             or (cfg.hidden_size,cfg.intermediate_size,cfg.num_hidden_layers,cfg.vocab_size)!=(896,4864,24,151936)
@@ -77,7 +88,9 @@ def prepare_w4a8(model,*,hessians=None,row_chunk=8192):
         raise ValueError("Require unfused W8A8 gate/up")
     if cfg.tie_word_embeddings and model.lm_head.weight is not model.model.embed_tokens.weight:
         raise ValueError("Tied embedding identity changed")
-    load_extension()  # compile before graph capture
+    if group_size==64:
+        from isocline_infer.kernels.w4a8_native import load_extension
+        load_extension()  # compile before graph capture
     calibration={}
     if hessians is not None and set(hessians)!={"head"}|{f"{i}.gate_up" for i in range(24)}:
         raise ValueError("Invalid Hessian projection set")
@@ -90,9 +103,9 @@ def prepare_w4a8(model,*,hessians=None,row_chunk=8192):
             calibration[key]=report
             prequantized=(p,s)
             print("W4A8 CALIBRATION",key,report,flush=True)
-        return PackedW4A8Cache(kind,raw,module.w8a8_inverse,prequantized=prequantized)
+        return PackedW4A8Cache(kind,raw,module.w8a8_inverse,prequantized=prequantized,group_size=group_size)
     prepared=[build("head","head",model.lm_head.weight,model.lm_head)]
-    for index,layer in enumerate(model.model.layers):
+    for index,layer in enumerate(model.model.layers if group_size==64 else []):
         mlp=layer.mlp
         raw=torch.cat((mlp.gate_proj.weight,mlp.up_proj.weight),dim=0)
         prepared.append(build("gate_up",f"{index}.gate_up",raw,mlp.w8a8_gate_up))
@@ -101,6 +114,8 @@ def prepare_w4a8(model,*,hessians=None,row_chunk=8192):
     for module,cache in zip(targets,prepared):
         module.w4a8_cache=cache
     model.w4a8_mode="off"
+    model.w4a8_group_size=group_size
+    model.w4a8_backend="native" if group_size==64 else "triton_reference"
     model.w4a8_calibration=calibration
     return sum(c.packed.numel()*c.packed.element_size()+c.scales.numel()*c.scales.element_size()
                for c in prepared)
@@ -110,7 +125,9 @@ def activate_w4a8(model,mode):
     """Only call with no live executor or captured graph."""
     if mode not in MODES or not hasattr(model,"w4a8_mode"):
         raise ValueError("Prepare W4A8 before selecting a mode")
-    caches=[t.w4a8_cache for t in _targets(model)]
+    if model.w4a8_group_size!=64 and mode not in ("off","head"):
+        raise ValueError("Narrow-group preflight is head-only")
+    caches=[t.w4a8_cache for t in _targets(model) if getattr(t,"w4a8_cache",None) is not None]
     for cache in caches:
         cache.mode=mode
         cache.calls.clear()
@@ -120,5 +137,7 @@ def activate_w4a8(model,mode):
 def w4a8_stats(model):
     counts=Counter()
     for t in _targets(model):
-        counts.update(t.w4a8_cache.calls)
-    return dict(mode=model.w4a8_mode,host_calls=sum(counts.values()),calls_by_shape=dict(counts))
+        if getattr(t,"w4a8_cache",None) is not None:
+            counts.update(t.w4a8_cache.calls)
+    return dict(mode=model.w4a8_mode,host_calls=sum(counts.values()),calls_by_shape=dict(counts),
+                group_size=model.w4a8_group_size,backend=model.w4a8_backend)
