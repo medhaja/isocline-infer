@@ -66,11 +66,12 @@ def nll_gate(reference,candidate,selected):
     return delta<=(1e-6 if selected=="paired" else .01)
 
 
-def actual_decode_nll(torch,model,prompts):
-    """Predict actual prompt tokens 97..127; exclude the prefill prediction.
+def actual_decode_nll(torch,model,prompts,*,prefix=96):
+    """Predict 31 actual next tokens after a fixed prefix; exclude prefill.
 
     This exercises graph decode using known next-token labels rather than
-    candidate-generated histories. C32 and width 128 are fixed.
+    candidate-generated histories. C32 is fixed; prefix 96 or 128 selects
+    graph width 128 or 256 respectively.
     """
     from isocline_infer.engine.batch import BatchItem
     from isocline_infer.engine.batch_executor import BatchedModelExecutor
@@ -82,8 +83,10 @@ def actual_decode_nll(torch,model,prompts):
     try:
         for i in range(32):
             states.append(ex.create_request(f"actual-nll-{i}"))
-        ex.execute_batch([BatchItem(s,p[:96]) for s,p in zip(states,prompts)],greedy=False)
-        for step in range(96,127):
+        if prefix not in (96,128) or len(prompts)!=32 or any(len(p)<prefix+32 for p in prompts):
+            raise ValueError("Invalid actual-token NLL geometry")
+        ex.execute_batch([BatchItem(s,p[:prefix]) for s,p in zip(states,prompts)],greedy=False)
+        for step in range(prefix,prefix+31):
             logits=ex.execute_batch([BatchItem(s,[p[step]]) for s,p in zip(states,prompts)],greedy=False)
             labels=torch.tensor([p[step+1] for p in prompts],device=logits.device,dtype=torch.long)
             if logits.shape!=(32,model.config.vocab_size) or not bool(torch.isfinite(logits).all()):
@@ -91,7 +94,7 @@ def actual_decode_nll(torch,model,prompts):
             nll_sum+=float(F.cross_entropy(logits.float(),labels,reduction="sum").item())
             tokens+=len(labels)
         graph=ex.decode_graphs.stats()
-        if graph["replays"]!=31 or graph["greedy_replays"] or any(s.length!=127 for s in states):
+        if graph["replays"]!=31 or graph["greedy_replays"] or any(s.length!=prefix+31 for s in states):
             raise RuntimeError("Unexpected actual-token decode geometry")
         return dict(tokens=tokens,nll=nll_sum/tokens,graph=graph)
     finally:
@@ -235,8 +238,8 @@ def parity(model_path,manifest,prior,out,commit,previous):
         save(out/"summary.json",meta)
 
 
-def verify_serving(name,metrics):
-    selected=PROFILES[name]
+def verify_serving(name,metrics,*,selected=None):
+    selected=PROFILES[name] if selected is None else selected
     s=metrics["scheduler"]
     kv=s["kv"]
     b=kv.get("packed_batch_metadata")
