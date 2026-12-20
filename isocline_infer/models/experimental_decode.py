@@ -8,7 +8,7 @@ import os
 from collections import Counter
 
 FLAG="ISOCLINE_INFER_EXPERIMENTAL_DECODE"
-MODES=("off","paired","direct")
+MODES=("off","paired","direct","value")
 # (paired head-major block rows, direct warps). C16/256 choices
 # follow stable repeat; C32/256 and C32/512 reproduced across sweeps.
 TILES={
@@ -22,22 +22,28 @@ TILES={
     (32,256):(32,4),
     (32,512):(16,8),
 }
+VALUE_SHAPES=frozenset(((16,256),(32,256)))
 _CALLS=Counter()
+_VALUE_CALLS=Counter()
 
 
 def mode():
     value=os.environ.get(FLAG,"off")
     if value not in MODES:
-        raise ValueError(f"{FLAG} must be off, paired or direct")
+        raise ValueError(f"{FLAG} must be off, paired, direct or value")
     return value
 
 
 def reset_stats():
     _CALLS.clear()
+    _VALUE_CALLS.clear()
 
 
 def stats():
-    return dict(mode=mode(),host_calls=sum(_CALLS.values()),calls_by_shape=dict(_CALLS))
+    result=dict(mode=mode(),host_calls=sum(_CALLS.values()),calls_by_shape=dict(_CALLS))
+    if result["mode"]=="value":
+        result["value_calls_by_shape"]=dict(_VALUE_CALLS)
+    return result
 
 
 def select_tile(selected,rows,width):
@@ -46,7 +52,7 @@ def select_tile(selected,rows,width):
     tile=TILES.get((rows,width))
     if selected=="off" or tile is None:
         return None
-    return tile[0 if selected=="paired" else 1]
+    return tile[1 if selected=="direct" else 0]
 
 
 def paired_attention(torch,q,k,v,valid):
@@ -94,7 +100,12 @@ def try_decode(q,cache,layer_idx,metadata):
     from isocline_infer.kernels.paired_kv_gather import gather_pair,direct_gqa
     k=keys[layer_idx].view(-1,2,64)
     v=values[layer_idx].view(-1,2,64)
-    if selected=="paired":
+    if selected=="value" and (b,w) in VALUE_SHAPES:
+        from isocline_infer.kernels.staged_gqa import value_direct
+        br,warps=TILES[(b,w)]
+        out=value_direct(q,k,v,slots,valid,block_rows=br,warps=warps)
+        _VALUE_CALLS[f"{b}x{w}"]+=1
+    elif selected in ("paired","value"):
         k,v=gather_pair(k,v,slots,b,w,head_major=True,block_rows=tile)
         out=paired_attention(torch,q,k,v,valid)
     else:
