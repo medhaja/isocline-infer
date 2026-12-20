@@ -122,6 +122,94 @@ __global__ void gemm(const uint32_t* a, const float* sa, const uint32_t* w,
     }
 }
 
+// V3: one warp owns both 16-row fragments. Load B once for both
+// row tiles while preserving V2's integer accumulation and scaling order.
+// M in [17,32], with zero-filled A fragments for ragged rows.
+template<int WARPS, int NG, int G>
+__global__ void gemm_reuse_m32(const uint32_t* a, const float* sa,
+    const uint32_t* w, const float* sw, __half* y, int m, int n, int k) {
+    const int lane = threadIdx.x & 31;
+    const int wi = blockIdx.x * WARPS + (threadIdx.x >> 5);
+    const int nt = n/8, kt = k/64;
+    const int ni = wi*NG;
+    if (ni >= nt) return;
+    const int row = lane >> 2, col = (lane & 3)*2;
+    constexpr int STEPS = G == 128 ? 2 : 1;
+    const int per_group = G == 0 ? kt : STEPS;
+    const int groups = kt/per_group;
+    float f[2][NG][4] = {};
+    #pragma unroll 1
+    for (int gi=0; gi<groups; ++gi) {
+        int lo[2][NG][4] = {}, hi[2][NG][4] = {};
+        #pragma unroll 1
+        for (int s=0; s<per_group; ++s) {
+            const int ki=gi*per_group+s;
+            const uint32_t* ap0 = a + (ki*32+lane)*8;
+            const uint32_t* ap1 = ap0 + kt*32*8;
+            const uint4 al0=*reinterpret_cast<const uint4*>(ap0);
+            const uint4 ah0=*reinterpret_cast<const uint4*>(ap0+4);
+            const uint4 al1=*reinterpret_cast<const uint4*>(ap1);
+            const uint4 ah1=*reinterpret_cast<const uint4*>(ap1+4);
+            #pragma unroll
+            for (int j=0; j<NG; ++j) {
+                if (ni+j < nt) {
+                    const uint32_t* wp = w + (((ni+j)*kt+ki)*32+lane)*2;
+                    const uint2 b=*reinterpret_cast<const uint2*>(wp);
+                    // Reuse the same B register fragment, no second L2/DRAM load.
+                    im4<false>(lo[0][j],al0,b);
+                    im4<true>(hi[0][j],ah0,b);
+                    im4<false>(lo[1][j],al1,b);
+                    im4<true>(hi[1][j],ah1,b);
+                }
+            }
+        }
+        #pragma unroll
+        for (int j=0; j<NG; ++j) {
+            if (ni+j < nt) {
+                const int nc=(ni+j)*8+col;
+                const float ws0=sw[gi*n+nc], ws1=sw[gi*n+nc+1];
+                #pragma unroll
+                for (int t=0; t<2; ++t) {
+                    #pragma unroll
+                    for (int i=0; i<4; ++i) {
+                        const float d=float(lo[t][j][i]+16*hi[t][j][i]);
+                        if constexpr (G == 0) f[t][j][i] = d;
+                        else f[t][j][i] += d * ((i&1) ? ws1 : ws0);
+                    }
+                }
+            }
+        }
+    }
+    #pragma unroll
+    for (int j=0; j<NG; ++j) {
+        if (ni+j < nt) {
+            const int nc=(ni+j)*8+col;
+            #pragma unroll
+            for (int t=0; t<2; ++t) {
+                #pragma unroll
+                for (int i=0; i<4; ++i) {
+                    const int r=row+t*16+(i>>1)*8, c=nc+(i&1);
+                    if (r<m) {
+                        float v=f[t][j][i]*sa[r];
+                        if constexpr (G == 0) v*=sw[c];
+                        y[r*n+c]=__float2half_rn(v);
+                    }
+                }
+            }
+        }
+    }
+}
+
+template<int WARPS, int NG>
+void launch_reuse(int group, const uint32_t* a,const float* sa,const uint32_t* w,
+    const float* sw,__half* y,int m,int n,int k,cudaStream_t stream) {
+    const int count=(n/8+NG-1)/NG;
+    const int grid=(count+WARPS-1)/WARPS;
+    if (group==0) gemm_reuse_m32<WARPS,NG,0><<<grid,WARPS*32,0,stream>>>(a,sa,w,sw,y,m,n,k);
+    else if (group==64) gemm_reuse_m32<WARPS,NG,64><<<grid,WARPS*32,0,stream>>>(a,sa,w,sw,y,m,n,k);
+    else gemm_reuse_m32<WARPS,NG,128><<<grid,WARPS*32,0,stream>>>(a,sa,w,sw,y,m,n,k);
+}
+
 template<int WARPS, int NG>
 void launch(int group, const uint32_t* a,const float* sa,const uint32_t* w,
     const float* sw,__half* y,int m,int n,int k,cudaStream_t stream) {
@@ -134,7 +222,7 @@ void launch(int group, const uint32_t* a,const float* sa,const uint32_t* w,
 }
 
 torch::Tensor w4a8_native_cuda(torch::Tensor a,torch::Tensor sa,
-    torch::Tensor w,torch::Tensor sw,int64_t group_size,int64_t warps,int64_t ntiles) {
+    torch::Tensor w,torch::Tensor sw,int64_t group_size,int64_t warps,int64_t ntiles,int64_t reuse_m) {
     TORCH_CHECK(a.is_cuda() && a.is_contiguous() && a.dim()==2 &&
         a.scalar_type()==at::kChar, "Expected contiguous CUDA INT8 A");
     for (const auto& t : {sa,w,sw})
@@ -155,8 +243,9 @@ torch::Tensor w4a8_native_cuda(torch::Tensor a,torch::Tensor sa,
     TORCH_CHECK(k%g==0 && sw.scalar_type()==at::kFloat && sw.dim()==2 &&
         sw.size(0)==k/g && sw.size(1)==n && sa.scalar_type()==at::kFloat &&
         sa.numel()==m, "Invalid scales");
+    TORCH_CHECK(reuse_m==1 || (reuse_m==2 && m>=17), "M reuse requires 17<=M<=32");
     TORCH_CHECK((warps==4 && (ntiles==1 || ntiles==2 || ntiles==4)) ||
-        (warps==8 && ntiles==2),"Unsupported warp tile");
+        (warps==8 && (ntiles==2 || (reuse_m==2 && ntiles==1))),"Unsupported warp tile");
     TORCH_CHECK(reinterpret_cast<uintptr_t>(a.data_ptr())%8==0 &&
         reinterpret_cast<uintptr_t>(w.data_ptr())%8==0, "Unaligned fragments");
     auto ap=torch::empty({(m+15)/16,k/64,32,8},a.options().dtype(at::kInt));
@@ -168,7 +257,14 @@ torch::Tensor w4a8_native_cuda(torch::Tensor a,torch::Tensor sa,
     C10_CUDA_KERNEL_LAUNCH_CHECK();
     auto wp=reinterpret_cast<const uint32_t*>(w.data_ptr<int32_t>());
     auto yp=reinterpret_cast<__half*>(y.data_ptr<at::Half>());
-    if (warps==8) launch<8,2>(group_size,p,sa.data_ptr<float>(),wp,sw.data_ptr<float>(),yp,m,n,k,stream);
+    if (reuse_m==2) {
+        if (warps==8 && ntiles==1) launch_reuse<8,1>(group_size,p,sa.data_ptr<float>(),wp,sw.data_ptr<float>(),yp,m,n,k,stream);
+        else if (warps==8) launch_reuse<8,2>(group_size,p,sa.data_ptr<float>(),wp,sw.data_ptr<float>(),yp,m,n,k,stream);
+        else if (ntiles==4) launch_reuse<4,4>(group_size,p,sa.data_ptr<float>(),wp,sw.data_ptr<float>(),yp,m,n,k,stream);
+        else if (ntiles==2) launch_reuse<4,2>(group_size,p,sa.data_ptr<float>(),wp,sw.data_ptr<float>(),yp,m,n,k,stream);
+        else launch_reuse<4,1>(group_size,p,sa.data_ptr<float>(),wp,sw.data_ptr<float>(),yp,m,n,k,stream);
+    }
+    else if (warps==8) launch<8,2>(group_size,p,sa.data_ptr<float>(),wp,sw.data_ptr<float>(),yp,m,n,k,stream);
     else if (ntiles==4) launch<4,4>(group_size,p,sa.data_ptr<float>(),wp,sw.data_ptr<float>(),yp,m,n,k,stream);
     else if (ntiles==2) launch<4,2>(group_size,p,sa.data_ptr<float>(),wp,sw.data_ptr<float>(),yp,m,n,k,stream);
     else launch<4,1>(group_size,p,sa.data_ptr<float>(),wp,sw.data_ptr<float>(),yp,m,n,k,stream);
