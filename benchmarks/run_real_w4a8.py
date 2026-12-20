@@ -177,14 +177,14 @@ def benchmark_case(torch,kind,m,mod,packed,scales,g,panels,repeats,update):
     return result
 
 
-def main():
-    p=argparse.ArgumentParser(description=__doc__)
+def main(*, benchmark=benchmark_case, default_cases=DEFAULT_CASES, scope=None):
+    p=argparse.ArgumentParser(description=scope or __doc__)
     p.add_argument("--model-path",type=Path,required=True)
     p.add_argument("--baseline-dir",type=Path,required=True)
     p.add_argument("--paired-proof",type=Path,required=True)
     p.add_argument("--tuned-proof",type=Path,required=True)
     p.add_argument("--output-dir",type=Path,required=True)
-    p.add_argument("--cases",nargs="+",default=DEFAULT_CASES)
+    p.add_argument("--cases",nargs="+",default=default_cases)
     p.add_argument("--groups",nargs="+",type=int,choices=GROUPS,default=GROUPS)
     p.add_argument("--repeats",type=int,default=15)
     a=p.parse_args()
@@ -229,7 +229,7 @@ def main():
     if digest(prompts[0])!=proof["prompt_ids_sha256"] or any(len(p)!=128 for group in prompts for p in group):
         raise ValueError("Prompt mismatch")
     a.output_dir.mkdir(parents=True)
-    meta=dict(schema=1,scope="isolated W4A8 GEMMs, real layer-12 and LM-head weights/activation panels; not model quality or serving TPS",
+    meta=dict(schema=1,scope=scope or "isolated W4A8 GEMMs, real layer-12 and LM-head weights/activation panels; not model quality or serving TPS",
               model=str(model_path),runtime=runtime,triton=triton.__version__,
               commit=subprocess.check_output(["git","rev-parse","HEAD"],cwd=ROOT,text=True).strip(),
               workload_sha256=digest(manifest),prompt_sha256=[digest(p) for p in prompts],
@@ -266,7 +266,7 @@ def main():
                         def update(result):
                             meta["results"][key]=result
                             persist()
-                        r=benchmark_case(torch,kind,m,mod,packed,scales,g,
+                        r=benchmark(torch,kind,m,mod,packed,scales,g,
                             [panel(s,kind,m) for s in snaps],a.repeats,update)
                         update(r)
                         print("RANKED",key,r["ranked"],flush=True)
