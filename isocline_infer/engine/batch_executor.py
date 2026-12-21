@@ -57,6 +57,15 @@ class BatchedModelExecutor(PrefixModelExecutor):
             self.decode_graphs is None or (self.decode_graphs.high_concurrency
                 and not self.decode_graphs.fused_metadata))
             and os.environ.get(COMPACT_FLAG,"0")=="1")
+        from isocline_infer.models.block_table_decode import FLAG as BLOCK_FLAG, eligible_model
+        from isocline_infer.models.attention_precision import fp32_attention_enabled
+        self.block_table_decode = (self.compact_decode_metadata and self.decode_graphs is None
+            and self.cold_prefill_graphs is None and os.environ.get(BLOCK_FLAG,"0")=="1"
+            and os.environ.get("ISOCLINE_INFER_VECTORIZED_DECODE","0")=="1"
+            and not fp32_attention_enabled() and self.cache.block_size==16
+            and torch.cuda.get_device_capability(self.device)==(8,6)
+            and eligible_model(self.model,torch))
+        self.block_table_builds = 0
         self.compact_metadata_builds = 0
         self.packed_metadata_builds = 0
         self.packed_metadata_values = 0
@@ -72,6 +81,8 @@ class BatchedModelExecutor(PrefixModelExecutor):
                 builds=self.packed_metadata_builds, int64_values=self.packed_metadata_values)
             if self.compact_decode_metadata:
                 stats["packed_batch_metadata"]["compact_builds"]=self.compact_metadata_builds
+            if self.block_table_decode:
+                stats["packed_batch_metadata"]["block_table_builds"]=self.block_table_builds
         if os.environ.get("ISOCLINE_INFER_BATCH_PREFILL", "off") != "off":
             from isocline_infer.models.batched_prefill import stats as prefill_stats
             stats["batched_prefill"] = prefill_stats()
@@ -112,11 +123,14 @@ class BatchedModelExecutor(PrefixModelExecutor):
 
         if self.packed_batch_metadata:
             from isocline_infer.engine.packed_metadata import build_packed_batch,build_compact_batch
-            compact = (build_compact_batch(self.cache,items,self.device)
+            compact = (build_compact_batch(self.cache,items,self.device,
+                         allow_block_table=self.block_table_decode)
                        if self.compact_decode_metadata else None)
             if compact is not None:
                 batch,count=compact
                 self.compact_metadata_builds+=1
+                if batch.block_decode_metadata is not None:
+                    self.block_table_builds+=1
             else:
                 batch, count = build_packed_batch(self.cache, items, self.device,
                     include_graph_rows=(self.decode_graphs is not None and self.decode_graphs.fused_metadata))

@@ -198,6 +198,12 @@ class QwenModel(nn.Module):
     def forward_batch(self, batch, cache, decode_metadata=None):
 
         if decode_metadata is None:
+            from isocline_infer.models.block_table_decode import FLAG
+            from isocline_infer.models.attention_precision import fp32_attention_enabled
+            if (os.environ.get(FLAG,"0")=="1" and not torch.is_grad_enabled()
+                    and not fp32_attention_enabled()):
+                decode_metadata = getattr(batch,"block_decode_metadata",None)
+        if decode_metadata is None:
             if os.environ.get("ISOCLINE_INFER_VECTORIZED_DECODE", "0") == "1":
                 chunked = False
                 if os.environ.get("ISOCLINE_INFER_CHUNKED_DECODE", "0") == "1":

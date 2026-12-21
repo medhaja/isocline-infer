@@ -1,0 +1,49 @@
+"""Conservative opt-in policy and trusted metadata for SM86 FP16 direct GQA."""
+from dataclasses import dataclass
+
+FLAG = "ISOCLINE_INFER_BLOCK_TABLE_GQA"
+
+
+@dataclass(frozen=True)
+class BlockTableDecode:
+    table: object
+    lengths: object
+
+
+def supported_geometry(rows, width, block_size):
+    # Restrict the initial serving integration to the measured high-batch
+    # Qwen regime. Context widths grow by one at each decode step.
+    return rows in (64, 128, 256) and 2 <= width <= 512 and block_size == 16
+
+
+def eligible_model(model, torch):
+    """Only unquantized FP16 Qwen2.5-0.5B, not W8A8 or compressed weights."""
+    from isocline_infer.models.qwen import QwenForCausalLM
+    if type(model) is not QwenForCausalLM or model.training:
+        return False
+    cfg = model.config
+    if (cfg.hidden_size, cfg.num_attention_heads, cfg.num_key_value_heads,
+            cfg.head_dim, cfg.num_hidden_layers, cfg.vocab_size) != (896,14,2,64,24,151936):
+        return False
+    if (getattr(model, "w8a8_mode", "off") != "off"
+            or getattr(model, "w8a8_decode_graph_widths", None)):
+        return False
+
+    def fp16_linear(module):
+        return type(module) is torch.nn.Linear and module.weight.dtype == torch.float16
+
+    if not fp16_linear(model.lm_head):
+        return False
+    for layer in model.model.layers:
+        attn, mlp = layer.self_attn, layer.mlp
+        if any(getattr(attn, name, None) is not None for name in
+               ("w8a8_qkv", "w8a8_decode_qkv")):
+            return False
+        if any(getattr(mlp, name, None) is not None for name in
+               ("w4a8_mlp", "w8a8_gate_up", "w8a8_decode_gate_up")):
+            return False
+        if not all(fp16_linear(getattr(obj, name, None)) for obj, names in
+                   ((attn, ("q_proj","k_proj","v_proj","o_proj")),
+                    (mlp, ("gate_proj","up_proj","down_proj"))) for name in names):
+            return False
+    return True

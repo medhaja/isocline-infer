@@ -57,7 +57,7 @@ def build_packed_batch(cache, items, device, *, include_graph_rows=False):
 COMPACT_FLAG = "ISOCLINE_INFER_COMPACT_DECODE_METADATA"
 
 
-def plan_compact(cache, items):
+def plan_compact(cache, items, *, allow_block_table=False):
     """Uniform eager decode only: transfer blocks instead of physical tokens."""
     n = len(items)
     if n <= 32 or any(getattr(item,"is_decode",False) is not True
@@ -65,9 +65,12 @@ def plan_compact(cache, items):
         return None
     past = items[0].state.length
     width = past+1
-    if past <= 0 or n*width > 65536 or any(item.state.length!=past for item in items):
-        return None
+    from isocline_infer.models.block_table_decode import supported_geometry
     bs = cache.block_size
+    direct = allow_block_table and supported_geometry(n, width, bs)
+    if (past <= 0 or (n*width > 65536 and not direct)
+            or any(item.state.length!=past for item in items)):
+        return None
     if bs <= 0:
         raise ValueError("Invalid block size")
     blocks = (width+bs-1)//bs
@@ -85,10 +88,11 @@ def plan_compact(cache, items):
     return tokens,positions,writes,list(range(n)),tables,blocks,width
 
 
-def build_compact_batch(cache, items, device):
+def build_compact_batch(cache, items, device, *, allow_block_table=False):
     import torch
     from isocline_infer.engine.batch import BatchSegment,PackedBatch
-    plan=plan_compact(cache,items)
+    from isocline_infer.models.block_table_decode import BlockTableDecode, supported_geometry
+    plan=plan_compact(cache,items,allow_block_table=allow_block_table)
     if plan is None:
         return None
     tokens,positions,writes,last,tables,nblocks,width=plan
@@ -102,6 +106,9 @@ def build_compact_batch(cache, items, device):
     slots=slots[:,:width].contiguous()
     segments=[BatchSegment(item.state.request_id,i,i+1,width-1,slots[i])
               for i,item in enumerate(items)]
+    direct = (BlockTableDecode(table,flat[n:2*n]+1) if allow_block_table
+              and supported_geometry(n,width,bs) else None)
     batch=PackedBatch(flat[:n].unsqueeze(0),flat[n:2*n],flat[2*n:3*n],
-                      flat[3*n:4*n],segments,dense_decode_slots=slots)
+                      flat[3*n:4*n],segments,dense_decode_slots=slots,
+                      block_decode_metadata=direct)
     return batch,flat.numel()

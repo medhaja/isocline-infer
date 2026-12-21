@@ -86,6 +86,15 @@ def select_backend(rows, width):
 
 
 def decode_attention(q, cache, layer_idx, metadata):
+    from isocline_infer.models.block_table_decode import BlockTableDecode
+    if isinstance(metadata, BlockTableDecode):
+        from isocline_infer.memory.paged_cache import PagedKVCache
+        if (type(cache) is not PagedKVCache or cache.dtype != torch.float16
+                or fp32_attention_enabled() or torch.is_grad_enabled()):
+            raise ValueError("Direct block-table GQA requires legacy FP16 paged inference")
+        from isocline_infer.kernels.block_table_gqa import block_table_gqa
+        return block_table_gqa(q,cache.keys[layer_idx],cache.values[layer_idx],
+                               metadata.table,metadata.lengths,warps=8)
     if isinstance(metadata, DecodeChunks):
         # Use the proven vectorized reference per bounded chunk. In
         # particular, do not introduce an experimental native kernel into

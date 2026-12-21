@@ -53,6 +53,9 @@ class PackedBatch:
     # Only produced by the uniform eager compact metadata builder.
     dense_decode_slots: torch.Tensor | None = None
 
+    # Trusted physical block-table metadata, only on the opt-in eager path.
+    block_decode_metadata: object | None = None
+
     @property
     def num_tokens(self):
         return self.input_ids.shape[1]
