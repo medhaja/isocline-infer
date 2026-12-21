@@ -52,6 +52,10 @@ class BatchedModelExecutor(PrefixModelExecutor):
             and type(self.cache) is PagedKVCache
             and self.cache.dtype == torch.float16
         )
+        from isocline_infer.engine.packed_metadata import COMPACT_FLAG
+        self.compact_decode_metadata = (self.packed_batch_metadata and self.decode_graphs is None
+            and os.environ.get(COMPACT_FLAG,"0")=="1")
+        self.compact_metadata_builds = 0
         self.packed_metadata_builds = 0
         self.packed_metadata_values = 0
 
@@ -64,6 +68,8 @@ class BatchedModelExecutor(PrefixModelExecutor):
         if self.packed_batch_metadata:
             stats["packed_batch_metadata"] = dict(
                 builds=self.packed_metadata_builds, int64_values=self.packed_metadata_values)
+            if self.compact_decode_metadata:
+                stats["packed_batch_metadata"]["compact_builds"]=self.compact_metadata_builds
         if os.environ.get("ISOCLINE_INFER_BATCH_PREFILL", "off") != "off":
             from isocline_infer.models.batched_prefill import stats as prefill_stats
             stats["batched_prefill"] = prefill_stats()
@@ -103,9 +109,15 @@ class BatchedModelExecutor(PrefixModelExecutor):
     def build_batch(self, items):
 
         if self.packed_batch_metadata:
-            from isocline_infer.engine.packed_metadata import build_packed_batch
-            batch, count = build_packed_batch(self.cache, items, self.device,
-                include_graph_rows=(self.decode_graphs is not None and self.decode_graphs.fused_metadata))
+            from isocline_infer.engine.packed_metadata import build_packed_batch,build_compact_batch
+            compact = (build_compact_batch(self.cache,items,self.device)
+                       if self.compact_decode_metadata else None)
+            if compact is not None:
+                batch,count=compact
+                self.compact_metadata_builds+=1
+            else:
+                batch, count = build_packed_batch(self.cache, items, self.device,
+                    include_graph_rows=(self.decode_graphs is not None and self.decode_graphs.fused_metadata))
             self.packed_metadata_builds += 1
             self.packed_metadata_values += count
             return batch

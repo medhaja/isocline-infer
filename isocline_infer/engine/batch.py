@@ -50,6 +50,9 @@ class PackedBatch:
 
     packed_graph_metadata: torch.Tensor | None = None
 
+    # Only produced by the uniform eager compact metadata builder.
+    dense_decode_slots: torch.Tensor | None = None
+
     @property
     def num_tokens(self):
         return self.input_ids.shape[1]

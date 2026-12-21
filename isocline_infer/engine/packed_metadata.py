@@ -52,3 +52,56 @@ def build_packed_batch(cache, items, device, *, include_graph_rows=False):
                         last_indices=flat.narrow(0,3*n,count),segments=segments,
                         packed_graph_metadata=flat if graph_rows else None)
     return batch, flat.numel()
+
+
+COMPACT_FLAG = "ISOCLINE_INFER_COMPACT_DECODE_METADATA"
+
+
+def plan_compact(cache, items):
+    """Uniform eager decode only: transfer blocks instead of physical tokens."""
+    n = len(items)
+    if n <= 32 or any(getattr(item,"is_decode",False) is not True
+                      or len(item.token_ids)!=1 for item in items):
+        return None
+    past = items[0].state.length
+    width = past+1
+    if past <= 0 or n*width > 65536 or any(item.state.length!=past for item in items):
+        return None
+    bs = cache.block_size
+    if bs <= 0:
+        raise ValueError("Invalid block size")
+    blocks = (width+bs-1)//bs
+    tokens, positions, writes, tables = [], [], [], []
+    for item in items:
+        state=item.state
+        cache.validate_state(state)
+        if state.block_size!=bs or width>state.allocated_slots:
+            raise ValueError("Invalid compact slot mapping range")
+        table=state.block_table[:blocks]
+        tokens.append(item.token_ids[0])
+        positions.append(past)
+        writes.append(state.physical_slot(past))
+        tables.extend(table)
+    return tokens,positions,writes,list(range(n)),tables,blocks,width
+
+
+def build_compact_batch(cache, items, device):
+    import torch
+    from isocline_infer.engine.batch import BatchSegment,PackedBatch
+    plan=plan_compact(cache,items)
+    if plan is None:
+        return None
+    tokens,positions,writes,last,tables,nblocks,width=plan
+    n=len(items)
+    bs=cache.block_size
+    flat=torch.tensor(tokens+positions+writes+last+tables,device=device,dtype=torch.long)
+    table=flat[4*n:].view(n,nblocks)
+    # Physical block ownership/COW has already been resolved by the allocator.
+    # The last incomplete block is sliced before any KV index is dereferenced.
+    slots=(table[:,:,None]*bs+torch.arange(bs,device=device,dtype=torch.long)).view(n,-1)
+    slots=slots[:,:width].contiguous()
+    segments=[BatchSegment(item.state.request_id,i,i+1,width-1,slots[i])
+              for i,item in enumerate(items)]
+    batch=PackedBatch(flat[:n].unsqueeze(0),flat[n:2*n],flat[2*n:3*n],
+                      flat[3*n:4*n],segments,dense_decode_slots=slots)
+    return batch,flat.numel()

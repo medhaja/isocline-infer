@@ -251,7 +251,7 @@ def run_host(a,cases,commit):
     persist()
 
 
-def gpu_case(torch,model,b,context,warmup,steps,*,probe_sink=None):
+def gpu_case(torch,model,b,context,warmup,steps,*,probe_sink=None,trace_rows=None,probe_only=False):
     from isocline_infer.engine.batch import BatchItem
     from isocline_infer.engine.batch_executor import BatchedModelExecutor
     from isocline_infer.models.w8a8_model import reset_stats
@@ -297,7 +297,11 @@ def gpu_case(torch,model,b,context,warmup,steps,*,probe_sink=None):
         registry=ex.decode_graphs
         ex.decode_graphs=None
         try:
-            logits=ex.execute_batch([BatchItem(s,[42+i],is_decode=True) for i,s in enumerate(states)])
+            from contextlib import nullcontext
+            from benchmarks.chunked_decode_trace import trace_attention
+            tracing=trace_attention(torch,trace_rows) if trace_rows is not None else nullcontext()
+            with tracing:
+                logits=ex.execute_batch([BatchItem(s,[42+i],is_decode=True) for i,s in enumerate(states)])
             if logits.shape!=(b,model.config.vocab_size) or not torch.isfinite(logits).all().item():
                 raise RuntimeError("Invalid synthetic full-logit probe")
             row["finite_logit_probe"]=True
@@ -307,6 +311,8 @@ def gpu_case(torch,model,b,context,warmup,steps,*,probe_sink=None):
             del logits
         finally:
             ex.decode_graphs=registry
+        if probe_only:
+            return dict(row,status="ok",probe_only=True)
         samples=[]
         for step in range(warmup+steps):
             items=[BatchItem(s,[100+(i*17+step)%10000],is_decode=True) for i,s in enumerate(states)]
@@ -386,18 +392,24 @@ def compare_probes(torch,ref,cand):
 
 def run_chunked_ablation(torch,model,a,cases,q,persist):
     from isocline_infer.models.chunked_decode import FLAG,CAP
+    from isocline_infer.engine.packed_metadata import COMPACT_FLAG
+    compact=a.compact_ablation
+    flag=COMPACT_FLAG if compact else FLAG
+    name_candidate="compact" if compact else "chunked"
+    q["experiment"]=name_candidate
     q["scope"]="matched eager synthetic KV ablation, same W8A8 model, fixed IDs; no HTTP or autoregressive quality claim"
-    q["correctness_policy"]="zero probe and fixed-step greedy mismatches; full-logit relative RMSE <=0.01, cosine >=0.9999"
+    q["correctness_policy"]=("bitwise exact full-probe logits and all fixed-step greedy IDs" if compact else
+        "zero probe and fixed-step greedy mismatches; full-logit relative RMSE <=0.01, cosine >=0.9999")
     for b,c in cases:
         row=dict(batch=b,context_limit=c,sweeps=[])
         q["cases"].append(row)
         persist()
-        for order in (("reference","chunked"),("chunked","reference")):
+        for order in (("reference",name_candidate),(name_candidate,"reference")):
             probes={}
             sweep={"order":list(order)}
             row["sweeps"].append(sweep)
             for name in order:
-                os.environ[FLAG]="1" if name=="chunked" else "0"
+                os.environ[flag]="1" if name==name_candidate else "0"
                 probe={}
                 try:
                     sweep[name]=gpu_case(torch,model,b,c,a.gpu_warmup,a.gpu_steps,probe_sink=probe)
@@ -412,17 +424,29 @@ def run_chunked_ablation(torch,model,a,cases,q,persist):
                 sweep["status"]="skipped_memory_budget"
                 persist()
                 continue
-            ref,cand=sweep["reference"],sweep["chunked"]
-            parity=compare_probes(torch,probes["reference"],probes["chunked"])
+            ref,cand=sweep["reference"],sweep[name_candidate]
+            parity=compare_probes(torch,probes["reference"],probes[name_candidate])
             sweep["parity"]=parity
             expected_builds=sum(b*(c-a.gpu_warmup-a.gpu_steps+j)>CAP
                                 for j in range(a.gpu_warmup+a.gpu_steps+1))
-            sweep["expected_chunk_builds"]=expected_builds
-            sweep["activation_ok"]=(ref["chunked"]["host_builds"]==0 and
-                                    cand["chunked"]["host_builds"]==expected_builds)
+            if compact:
+                expected_builds=a.gpu_warmup+a.gpu_steps+1
+                sweep["expected_compact_builds"]=expected_builds
+                sweep["activation_ok"]=(ref["packed_metadata"].get("compact_builds",0)==0 and
+                    cand["packed_metadata"].get("compact_builds",0)==expected_builds and
+                    cand["packed_metadata"]["int64_values"]<ref["packed_metadata"]["int64_values"] and
+                    ref["chunked"]["host_builds"]==cand["chunked"]["host_builds"]==0)
+                # Metadata-only changes must be bitwise exact; do not use
+                # the looser experimental attention numerical threshold.
+                parity["passed"]=parity["passed"] and parity["max_abs_error"]==0
+                sweep["metadata_transfer_reduction"]=ref["packed_metadata"]["int64_values"]/cand["packed_metadata"]["int64_values"]
+            else:
+                sweep["expected_chunk_builds"]=expected_builds
+                sweep["activation_ok"]=(ref["chunked"]["host_builds"]==0 and
+                                        cand["chunked"]["host_builds"]==expected_builds)
             sweep["speedup"]=cand["executor_output_tps"]/ref["executor_output_tps"]
             sweep["status"]="ok"
-            print("CHUNKED",b,c,"speedup",round(sweep["speedup"],3),
+            print(name_candidate.upper(),b,c,"speedup",round(sweep["speedup"],3),
                   "parity",parity,"activation",sweep["activation_ok"],flush=True)
             del probes
             persist()
@@ -431,9 +455,34 @@ def run_chunked_ablation(torch,model,a,cases,q,persist):
                                                for x in valid))
         row["min_speedup"]=min((x["speedup"] for x in valid),default=None)
         row["speed_qualified"]=(row["correctness_qualified"]
-                                and all(x["expected_chunk_builds"]>0 and x["speedup"]>1.05
+                                and all(x.get("expected_compact_builds",x.get("expected_chunk_builds",0))>0 and x["speedup"]>1.05
                                         for x in valid))
         persist()
+
+
+
+def run_chunked_trace(torch,model,a,cases,q,persist):
+    from isocline_infer.models.chunked_decode import FLAG
+    q["scope"]="same-input attention diagnostics; synthetic KV, return reference to model; NOT timings"
+    for b,c in cases:
+        row=dict(batch=b,context_limit=c,layers=[])
+        q["cases"].append(row)
+        persist()
+        ref,cand={},{}
+        os.environ[FLAG]="0"
+        row["reference"]=gpu_case(torch,model,b,c,a.gpu_warmup,a.gpu_steps,probe_sink=ref,probe_only=True)
+        persist()
+        os.environ[FLAG]="1"
+        try:
+            row["trace"]=gpu_case(torch,model,b,c,a.gpu_warmup,a.gpu_steps,probe_sink=cand,
+                                  trace_rows=row["layers"],probe_only=True)
+            if row["trace"]["status"]==row["reference"]["status"]=="ok":
+                row["reference_return_parity"]=compare_probes(torch,ref,cand)
+                row["all_layers_observed"]=len(row["layers"])==model.config.num_hidden_layers
+                print("TRACE_SUMMARY",b,c,row["reference_return_parity"],flush=True)
+        finally:
+            os.environ[FLAG]="0"
+            persist()
 
 
 def run_gpu(a,cases,commit):
@@ -444,7 +493,7 @@ def run_gpu(a,cases,commit):
     settings=plan("small-fp16",model_path=a.model_path)["environment"]
     settings.update(overrides("tuned"))
     settings.update(ISOCLINE_INFER_W8A8_GRAPH_PLAN="",ISOCLINE_INFER_COLD_PREFILL_GRAPH="0",
-                    ISOCLINE_INFER_BATCHED_GRAPH="1",ISOCLINE_INFER_PROFILE="0",ISOCLINE_INFER_CHUNKED_DECODE="0")
+                    ISOCLINE_INFER_BATCHED_GRAPH="1",ISOCLINE_INFER_PROFILE="0",ISOCLINE_INFER_CHUNKED_DECODE="0",ISOCLINE_INFER_COMPACT_DECODE_METADATA="0")
     env=clean_environment(os.environ,settings)
     os.environ.clear()
     os.environ.update(env)
@@ -470,7 +519,11 @@ def run_gpu(a,cases,commit):
             raise ValueError("Unexpected 0.5B model geometry")
         q["calibration"]=model.w8a8_calibration
         with torch.inference_mode():
-            if a.chunked_ablation:
+            if a.chunked_trace:
+                run_chunked_trace(torch,model,a,cases,q,persist)
+                q["complete"]=True
+                return
+            if a.chunked_ablation or a.compact_ablation:
                 run_chunked_ablation(torch,model,a,cases,q,persist)
                 q["complete"]=True
                 return
@@ -498,7 +551,10 @@ def main():
     p.add_argument("--output-dir",type=Path,required=True)
     p.add_argument("--phase",choices=("all","host","gpu"),default="all")
     p.add_argument("--cases",nargs="+")
-    p.add_argument("--chunked-ablation",action="store_true")
+    modes=p.add_mutually_exclusive_group()
+    modes.add_argument("--chunked-ablation",action="store_true")
+    modes.add_argument("--compact-ablation",action="store_true")
+    modes.add_argument("--chunked-trace",action="store_true")
     p.add_argument("--host-warmup",type=int,default=1)
     p.add_argument("--host-steps",type=int,default=3)
     p.add_argument("--gpu-warmup",type=int,default=2)
@@ -513,8 +569,13 @@ def main():
             or not 1<=a.gpu_warmup<=10 or not 1<=a.gpu_steps<=30
             or (a.phase!="host" and a.model_path is None)):
         p.error("Linux, fresh output, positive bounded repeats and model required")
-    if a.chunked_ablation and (a.phase!="gpu" or any(b<=32 for b,c in cases)):
-        p.error("Chunked ablation requires --phase gpu and eager cases above C32")
+    if (a.chunked_ablation or a.compact_ablation or a.chunked_trace) and (
+            a.phase!="gpu" or any(b<=32 for b,c in cases)):
+        p.error("Ablation/trace requires --phase gpu and eager cases above C32")
+    if a.compact_ablation and any(b*c>65536 for b,c in cases):
+        p.error("Compact ablation requires existing vectorized cases <=65536 slots")
+    if a.chunked_trace and any(b*(c-a.gpu_warmup-a.gpu_steps)<=65536 for b,c in cases):
+        p.error("Trace requires chunked path at the initial full-logit probe")
     configure_linux_threading()
     if a.model_path:
         a.model_path=a.model_path.resolve(strict=True)

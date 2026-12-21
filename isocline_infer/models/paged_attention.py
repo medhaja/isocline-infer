@@ -142,6 +142,15 @@ def prepare_decode_batch(batch, *, chunked=False):
                         for a, b in groups)
         record(entries, len(slots))
         return DecodeChunks(entries)
+    dense = getattr(batch,"dense_decode_slots",None)
+    if dense is not None:
+        # The compact builder owns the slot matrix and the corresponding
+        # segment views. It only supplies uniform, ordered decode rows.
+        if (tuple(dense.shape)!=(len(slots),width) or dense.dtype!=torch.long
+                or not dense.is_contiguous() or any(n!=width for n in lengths)
+                or dense.device!=slots[0].device):
+            raise ValueError("Invalid compact decode metadata")
+        return dense.reshape(-1),torch.ones_like(dense,dtype=torch.bool)
     return _pad_decode_slots(slots, lengths)
 
 
