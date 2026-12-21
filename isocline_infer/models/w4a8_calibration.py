@@ -20,13 +20,15 @@ def calibration_ids_hash(ids):
     return sha256(json.dumps(ids,separators=(",",":")).encode()).hexdigest()
 
 
-def collect_hessians(model,model_path):
+def collect_hessians(model,model_path,*,group_size=64,head_only=False):
     import torch
     from isocline_infer.kernels.w8a8_triton import quantize_activations
     from isocline_infer.models.tokenizer import Tokenizer
     from isocline_infer.models.w8a8_smoothing import CALIBRATION
     if model.training or model.w8a8_mode!="smooth_combined" or hasattr(model,"w4a8_mode"):
         raise ValueError("Calibrate the frozen smooth W8A8 control before W4A8 preparation")
+    if group_size not in (32,64) or (group_size==32 and not head_only):
+        raise ValueError("Require G64 or head-only G32 calibration")
     tok=Tokenizer(model_path)
     ids=[list(tok.encode_chat([{"role":"user","content":t}])) for t in CALIBRATION]
     ids += [list(tok.encode(t)) for t in CALIBRATION]
@@ -48,7 +50,7 @@ def collect_hessians(model,model_path):
             counts[name]+=len(z)
     try:
         with torch.no_grad():
-            for i,layer in enumerate(model.model.layers):
+            for i,layer in enumerate([] if head_only else model.model.layers):
                 gate=layer.mlp.w8a8_gate_up
                 handles.append(gate.register_forward_pre_hook(
                     lambda mod,args,n=f"{i}.gate_up":record(n,args[0],mod.w8a8_inverse)))
@@ -59,7 +61,7 @@ def collect_hessians(model,model_path):
     finally:
         for handle in handles:
             handle.remove()
-    expected={"head"}|{f"{i}.gate_up" for i in range(24)}
+    expected={"head"} if head_only else {"head"}|{f"{i}.gate_up" for i in range(24)}
     tokens=sum(map(len,ids))
     if set(stats)!=expected or any(counts[k]!=tokens for k in expected):
         raise RuntimeError("Incomplete W4A8 activation calibration")
@@ -71,7 +73,7 @@ def collect_hessians(model,model_path):
         result[key]=h
     report=dict(method="full_hessian_w8_target",calibration_sha256=calibration_ids_hash(ids),
                 sequences=len(ids),tokens=tokens,projections=len(result),damping=DAMPING,
-                group_size=GROUP,ratios=list(RATIOS))
+                group_size=group_size,ratios=list(RATIOS))
     if report["calibration_sha256"]!=model.w8a8_calibration["calibration_sha256"]:
         raise RuntimeError("Calibration corpus mismatch")
     return result,report
@@ -136,8 +138,9 @@ def _scale_search(w,importance):
     return q,s
 
 
-def quantize_hessian_w4(raw,q8,s8,inverse,hessian,*,row_chunk=8192,damping=DAMPING):
-    """Return [N,K/2] uint8 nibbles and [K/64,N] FP32 scales.
+def quantize_hessian_w4(raw,q8,s8,inverse,hessian,*,row_chunk=8192,damping=DAMPING,
+                        group_size=64,covariance_mix=1.0):
+    """Return [N,K/2] uint8 nibbles and [K/group_size,N] FP32 scales.
 
     Baseline: old maxabs quantization of smoothed raw weights. Competing
     candidates: diagonal-weighted MSE of W8 target, and full GPTQ-style
@@ -145,8 +148,10 @@ def quantize_hessian_w4(raw,q8,s8,inverse,hessian,*,row_chunk=8192,damping=DAMPI
     *per output row* (not per group, since off-diagonal groups interact).
     """
     import torch
+    if group_size not in (32,64) or not math.isfinite(covariance_mix) or not 0<=covariance_mix<=1:
+        raise ValueError("Invalid group size or covariance mix")
     if (raw.ndim!=2 or not raw.is_cuda or raw.dtype!=torch.float16
-            or not raw.is_contiguous() or min(raw.shape)<=0 or raw.shape[1]%GROUP
+            or not raw.is_contiguous() or min(raw.shape)<=0 or raw.shape[1]%group_size
             or raw.shape[1]>4864 or q8.shape!=raw.shape or q8.dtype!=torch.int8
             or s8.shape!=(raw.shape[0],) or s8.dtype!=torch.float32
             or inverse.shape!=(raw.shape[1],) or inverse.dtype!=torch.float32
@@ -158,9 +163,17 @@ def quantize_hessian_w4(raw,q8,s8,inverse,hessian,*,row_chunk=8192,damping=DAMPI
     if torch.backends.cuda.matmul.allow_tf32:
         raise ValueError("Disable TF32 for deterministic calibration objective")
     n,k=raw.shape
-    groups=k//GROUP
+    groups=k//group_size
+    # Blend the activation covariance with an isotropic weight-reconstruction
+    # objective. This regularizes directions underrepresented by the small
+    # calibration corpus without changing the packed inference format.
+    if covariance_mix!=1.0:
+        hessian=hessian.to(device=raw.device,dtype=torch.float32)
+        if hessian.shape!=(k,k) or not torch.isfinite(hessian).all().item() or not torch.allclose(hessian,hessian.T,rtol=1e-4,atol=1e-6) or (hessian.diagonal()<0).any().item():
+            raise ValueError("Invalid covariance")
+        hessian=hessian*covariance_mix+torch.eye(k,device=raw.device)*((1-covariance_mix)*hessian.diagonal().mean())
     h,u=prepare_hessian(hessian,k,raw.device,damping)
-    imp=h.diagonal().clamp_min(1e-8).reshape(groups,GROUP)
+    imp=h.diagonal().clamp_min(1e-8).reshape(groups,group_size)
     packed=torch.empty((n,k//2),device=raw.device,dtype=torch.uint8)
     scales=torch.empty((groups,n),device=raw.device,dtype=torch.float32)
     totals=torch.zeros(6,device=raw.device,dtype=torch.float64)
@@ -169,34 +182,34 @@ def quantize_hessian_w4(raw,q8,s8,inverse,hessian,*,row_chunk=8192,damping=DAMPI
         for lo in range(0,n,row_chunk):
             hi=min(n,lo+row_chunk)
             w=q8[lo:hi].float()*s8[lo:hi,None]
-            rw=(raw[lo:hi].float()*inverse.reciprocal()).reshape(-1,groups,GROUP)
+            rw=(raw[lo:hi].float()*inverse.reciprocal()).reshape(-1,groups,group_size)
             base_q,base_s=_maxabs(rw)
             del rw
-            diag_q,diag_s=_scale_search(w.reshape(-1,groups,GROUP),imp)
+            diag_q,diag_s=_scale_search(w.reshape(-1,groups,group_size),imp)
             work=w.clone()
             cq=torch.empty_like(w)
             cs=torch.empty_like(diag_s)
-            # Full-Hessian error compensation across 64-column scale groups.
+            # Full-Hessian error compensation across scale groups.
             for gi in range(groups):
-                begin=gi*GROUP
-                end=begin+GROUP
+                begin=gi*group_size
+                end=begin+group_size
                 block=work[:,begin:end].clone()
                 _,s=_scale_search(block,imp[gi])
                 cs[:,gi]=s
                 errors=torch.empty_like(block)
-                for j in range(GROUP):
+                for j in range(group_size):
                     i=begin+j
                     col=block[:,j]
                     code=(col/s).round().clamp(-7,7)
                     cq[:,i]=code
                     err=(col-code*s)/u[i,i]
                     errors[:,j]=err
-                    if j+1<GROUP:
+                    if j+1<group_size:
                         block[:,j+1:].sub_(err[:,None]*u[i,i+1:end])
                 if end<k:
                     work[:,end:].sub_(errors@u[begin:end,end:])
             del work
-            cq=cq.reshape(-1,groups,GROUP)
+            cq=cq.reshape(-1,groups,group_size)
             def objective(q,s):
                 error=w-(q*s.unsqueeze(-1)).reshape(-1,k)
                 return ((error@h)*error).sum(-1).clamp_min(0)
@@ -225,7 +238,7 @@ def quantize_hessian_w4(raw,q8,s8,inverse,hessian,*,row_chunk=8192,damping=DAMPI
     base,diag,gptq,best,nd,ng=totals.tolist()
     if not all(math.isfinite(v) for v in (base,diag,gptq,best,nd,ng)):
         raise RuntimeError("Invalid W4A8 calibration diagnostics")
-    return packed,scales,dict(rows=n,baseline_loss=base,diagonal_loss=diag,
+    return packed,scales,dict(rows=n,group_size=group_size,covariance_mix=covariance_mix,baseline_loss=base,diagonal_loss=diag,
                               gptq_loss=gptq,selected_loss=best,diagonal_rows=int(nd),
                               gptq_rows=int(ng),baseline_rows=n-int(nd)-int(ng),
                               relative_loss=best/base if base>0 else 0.,
