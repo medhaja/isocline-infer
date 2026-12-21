@@ -75,6 +75,12 @@ class AdaptiveW8A8Linear(nn.Linear):
         self.eval()
 
     def forward(self,x):
+        decode=getattr(self,"w8a8_decode_cache",None)
+        if decode is not None:
+            y=decode(x,self,(self.weight,))
+            if y is not None:
+                _STATS[self.kind+"_calls"]+=1
+                return y
         tile=select_tile(self.kind,x.numel()//self.in_features)
         if (tile is None or self.training or not eligible(x,self.weight,self.sig)
                 or x.device!=self.w8a8_weight.device or self.w8a8_scales.dtype!=torch.float32):
@@ -110,6 +116,12 @@ class PackedW8A8GateUp(nn.Module):
         self.eval()
 
     def forward(self,x,gate,up):
+        decode=getattr(self,"w8a8_decode_cache",None)
+        if decode is not None:
+            y=decode(x,self,(gate.weight,up.weight))
+            if y is not None:
+                _STATS["gate_up_calls"]+=1
+                return y
         tile=select_tile("gate_up",x.numel()//gate.in_features)
         if (tile is None or self.training or not eligible(x,gate.weight,self.gate_sig)
                 or not eligible(x,up.weight,self.up_sig) or x.device!=self.w8a8_weight.device
