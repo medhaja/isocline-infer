@@ -25,6 +25,28 @@ def test_greedy_graph_forward_contract_cpu():
     assert graph._key_label((4, 64)) != graph._key_label((4, 64, True))
 
 
+def test_graph_native_w8a8_scope_cpu():
+    from isocline_infer.models.w8a8_decode_adaptive import capture_enabled
+    logits = torch.tensor([[1., 3., 3.]])
+    calls = []
+
+    def forward(*args, **kwargs):
+        calls.append(capture_enabled())
+        return logits
+
+    graph = object.__new__(BatchedDecodeGraphs)
+    graph.model = SimpleNamespace(forward_batch=forward)
+    graph.cache = None
+    entry = SimpleNamespace(batch=None, slots=None, valid=None, greedy=True)
+    assert graph._forward(entry).tolist() == [1]
+    entry.native_w8a8 = True
+    assert graph._forward(entry).tolist() == [1]
+    entry.native_w8a8 = False
+    assert graph._forward(entry).tolist() == [1]
+    assert calls == [False, True, False]
+    assert not capture_enabled()
+
+
 @pytest.mark.skipif(not torch.cuda.is_available(), reason='CUDA required')
 @torch.inference_mode()
 def test_graph_greedy_replay_and_logits_api(monkeypatch):

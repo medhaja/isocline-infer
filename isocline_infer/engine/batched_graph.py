@@ -311,7 +311,7 @@ class BatchedDecodeGraphs:
         return entry
 
     def _forward(self, entry):
-        if entry.native_w8a8:
+        if getattr(entry, "native_w8a8", False):
             from isocline_infer.models.w8a8_decode_adaptive import native_capture
             with native_capture():
                 logits = self.model.forward_batch(
