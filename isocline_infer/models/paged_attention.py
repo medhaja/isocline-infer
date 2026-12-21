@@ -113,10 +113,11 @@ def paged_attention_reference(
     )
 
 
-def prepare_decode_batch(batch):
+def prepare_decode_batch(batch, *, chunked=False):
     """Build shared padded slot indices once per pure-decode forward.
 
-    Mixed/prefill batches and highly ragged batches retain the reference path.
+    Mixed/prefill batches retain the reference path. With chunked=True,
+    oversized or ragged pure-decode batches use bounded groups.
     """
     segments = batch.segments
     if len(segments) < 2 or len(segments) != batch.num_tokens:
@@ -131,7 +132,21 @@ def prepare_decode_batch(batch):
     width = max(lengths)
     # Avoid excessive padding or large temporary gathers.
     if len(slots) * width > 2 * sum(lengths) or len(slots) * width > 65536:
-        return None
+        if not chunked:
+            return None
+        from isocline_infer.models.chunked_decode import DecodeChunks, ranges, record
+        groups = ranges(lengths)
+        if groups is None:
+            return None
+        entries = tuple((a, b, *_pad_decode_slots(slots[a:b], lengths[a:b]))
+                        for a, b in groups)
+        record(entries, len(slots))
+        return DecodeChunks(entries)
+    return _pad_decode_slots(slots, lengths)
+
+
+def _pad_decode_slots(slots, lengths):
+    width = max(lengths)
     padded = torch.nn.utils.rnn.pad_sequence(slots, batch_first=True)
     length_tensor = torch.tensor(lengths, device=padded.device)
     valid = torch.arange(width, device=padded.device)[None, :] < length_tensor[:, None]

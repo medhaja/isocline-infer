@@ -198,11 +198,13 @@ class QwenModel(nn.Module):
     def forward_batch(self, batch, cache, decode_metadata=None):
 
         if decode_metadata is None:
-            decode_metadata = (
-                prepare_decode_batch(batch)
-                if os.environ.get("ISOCLINE_INFER_VECTORIZED_DECODE", "0") == "1"
-                else None
-            )
+            if os.environ.get("ISOCLINE_INFER_VECTORIZED_DECODE", "0") == "1":
+                chunked = False
+                if os.environ.get("ISOCLINE_INFER_CHUNKED_DECODE", "0") == "1":
+                    from isocline_infer.memory.paged_cache import PagedKVCache
+                    chunked = (type(cache) is PagedKVCache and cache.dtype == torch.float16
+                               and cache.device.type == "cuda" and not torch.is_grad_enabled())
+                decode_metadata = prepare_decode_batch(batch, chunked=chunked)
 
         hidden_states = self.embed_tokens(
             batch.input_ids

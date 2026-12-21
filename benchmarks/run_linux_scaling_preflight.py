@@ -251,10 +251,11 @@ def run_host(a,cases,commit):
     persist()
 
 
-def gpu_case(torch,model,b,context,warmup,steps):
+def gpu_case(torch,model,b,context,warmup,steps,*,probe_sink=None):
     from isocline_infer.engine.batch import BatchItem
     from isocline_infer.engine.batch_executor import BatchedModelExecutor
     from isocline_infer.models.w8a8_model import reset_stats
+    from isocline_infer.models import chunked_decode
     from benchmarks.run_linux_g32_mlp_model import release
     from benchmarks.run_gpu_roofline import gpu_snapshot
     # Existing graph registry cannot capture >32 rows. Do not claim a
@@ -273,6 +274,7 @@ def gpu_case(torch,model,b,context,warmup,steps):
     states=[]
     try:
         reset_stats()
+        chunked_decode.reset_stats()
         torch.cuda.reset_peak_memory_stats()
         ex=BatchedModelExecutor(model,num_blocks=pool_blocks(b,context),block_size=BLOCK)
         ex.profile=True
@@ -299,6 +301,9 @@ def gpu_case(torch,model,b,context,warmup,steps):
             if logits.shape!=(b,model.config.vocab_size) or not torch.isfinite(logits).all().item():
                 raise RuntimeError("Invalid synthetic full-logit probe")
             row["finite_logit_probe"]=True
+            if probe_sink is not None:
+                probe_sink["logits"]=logits.detach().cpu()
+                probe_sink["greedy"]=[]
             del logits
         finally:
             ex.decode_graphs=registry
@@ -323,6 +328,8 @@ def gpu_case(torch,model,b,context,warmup,steps):
                     torch.cuda.nvtx.range_pop()
             if out.shape!=(b,) or out.dtype!=torch.long or not bool(((out>=0)&(out<model.config.vocab_size)).all().item()):
                 raise RuntimeError("Invalid synthetic greedy output")
+            if probe_sink is not None:
+                probe_sink["greedy"].append(out.detach().cpu())
             if measured:
                 sample=dict(ex.last_profile,wall_ms=wall,stream_span_ms=start_event.elapsed_time(end_event))
                 samples.append(sample)
@@ -333,6 +340,7 @@ def gpu_case(torch,model,b,context,warmup,steps):
         row.update(status="ok",samples=samples,median=median_fields(samples),
                    graph=g,packed_metadata=stats.get("packed_batch_metadata"),
                    w8a8=stats.get("w8a8"),paired=stats.get("experimental_decode"),
+                   chunked=chunked_decode.stats(),
                    peak_allocated_mib=torch.cuda.max_memory_allocated()/MIB,
                    peak_reserved_mib=torch.cuda.max_memory_reserved()/MIB,
                    gpu_after=gpu_snapshot())
@@ -349,6 +357,85 @@ def gpu_case(torch,model,b,context,warmup,steps):
         torch.cuda.empty_cache()
 
 
+def compare_probes(torch,ref,cand):
+    """All full-probe rows; compare in bounded CPU slices."""
+    a,b=ref["logits"],cand["logits"]
+    if a.shape!=b.shape or len(ref["greedy"])!=len(cand["greedy"]):
+        raise ValueError("Probe shapes differ")
+    result=dict(max_relative_rmse=0.,max_abs_error=0.,min_cosine=1.,
+                top1_mismatches=0,full_probe_rows=a.shape[0],greedy_mismatches=0)
+    for i in range(0,a.shape[0],8):
+        x,y=a[i:i+8].float(),b[i:i+8].float()
+        err=x-y
+        rmse=(err.square().mean(dim=1).sqrt()/x.square().mean(dim=1).sqrt().clamp_min(1e-8)).max().item()
+        cosine=torch.nn.functional.cosine_similarity(x,y,dim=1).min().item()
+        result["max_relative_rmse"]=max(result["max_relative_rmse"],rmse)
+        result["max_abs_error"]=max(result["max_abs_error"],err.abs().max().item())
+        result["min_cosine"]=min(result["min_cosine"],cosine)
+        result["top1_mismatches"]+=int((x.argmax(-1)!=y.argmax(-1)).sum().item())
+    for x,y in zip(ref["greedy"],cand["greedy"]):
+        if x.shape!=y.shape:
+            raise ValueError("Greedy probe shapes differ")
+        result["greedy_mismatches"]+=int((x!=y).sum().item())
+    result["passed"]=(result["top1_mismatches"]==0 and result["greedy_mismatches"]==0
+                      and result["max_relative_rmse"]<=.01 and result["min_cosine"]>=.9999
+                      and all(math.isfinite(result[k]) for k in
+                              ("max_relative_rmse","max_abs_error","min_cosine")))
+    return result
+
+
+def run_chunked_ablation(torch,model,a,cases,q,persist):
+    from isocline_infer.models.chunked_decode import FLAG,CAP
+    q["scope"]="matched eager synthetic KV ablation, same W8A8 model, fixed IDs; no HTTP or autoregressive quality claim"
+    q["correctness_policy"]="zero probe and fixed-step greedy mismatches; full-logit relative RMSE <=0.01, cosine >=0.9999"
+    for b,c in cases:
+        row=dict(batch=b,context_limit=c,sweeps=[])
+        q["cases"].append(row)
+        persist()
+        for order in (("reference","chunked"),("chunked","reference")):
+            probes={}
+            sweep={"order":list(order)}
+            row["sweeps"].append(sweep)
+            for name in order:
+                os.environ[FLAG]="1" if name=="chunked" else "0"
+                probe={}
+                try:
+                    sweep[name]=gpu_case(torch,model,b,c,a.gpu_warmup,a.gpu_steps,probe_sink=probe)
+                except Exception as exc:
+                    sweep[name]=dict(status="error",error=repr(exc))
+                    persist()
+                    raise
+                if sweep[name]["status"]=="ok":
+                    probes[name]=probe
+                persist()
+            if len(probes)!=2:
+                sweep["status"]="skipped_memory_budget"
+                persist()
+                continue
+            ref,cand=sweep["reference"],sweep["chunked"]
+            parity=compare_probes(torch,probes["reference"],probes["chunked"])
+            sweep["parity"]=parity
+            expected_builds=sum(b*(c-a.gpu_warmup-a.gpu_steps+j)>CAP
+                                for j in range(a.gpu_warmup+a.gpu_steps+1))
+            sweep["expected_chunk_builds"]=expected_builds
+            sweep["activation_ok"]=(ref["chunked"]["host_builds"]==0 and
+                                    cand["chunked"]["host_builds"]==expected_builds)
+            sweep["speedup"]=cand["executor_output_tps"]/ref["executor_output_tps"]
+            sweep["status"]="ok"
+            print("CHUNKED",b,c,"speedup",round(sweep["speedup"],3),
+                  "parity",parity,"activation",sweep["activation_ok"],flush=True)
+            del probes
+            persist()
+        valid=[x for x in row["sweeps"] if x.get("status")=="ok"]
+        row["correctness_qualified"]=(len(valid)==2 and all(x["parity"]["passed"] and x["activation_ok"]
+                                               for x in valid))
+        row["min_speedup"]=min((x["speedup"] for x in valid),default=None)
+        row["speed_qualified"]=(row["correctness_qualified"]
+                                and all(x["expected_chunk_builds"]>0 and x["speedup"]>1.05
+                                        for x in valid))
+        persist()
+
+
 def run_gpu(a,cases,commit):
     from run_isocline_infer_v2 import plan,clean_environment
     from benchmarks.run_linux_tuned_w8a8 import overrides
@@ -357,7 +444,7 @@ def run_gpu(a,cases,commit):
     settings=plan("small-fp16",model_path=a.model_path)["environment"]
     settings.update(overrides("tuned"))
     settings.update(ISOCLINE_INFER_W8A8_GRAPH_PLAN="",ISOCLINE_INFER_COLD_PREFILL_GRAPH="0",
-                    ISOCLINE_INFER_BATCHED_GRAPH="1",ISOCLINE_INFER_PROFILE="0")
+                    ISOCLINE_INFER_BATCHED_GRAPH="1",ISOCLINE_INFER_PROFILE="0",ISOCLINE_INFER_CHUNKED_DECODE="0")
     env=clean_environment(os.environ,settings)
     os.environ.clear()
     os.environ.update(env)
@@ -383,6 +470,10 @@ def run_gpu(a,cases,commit):
             raise ValueError("Unexpected 0.5B model geometry")
         q["calibration"]=model.w8a8_calibration
         with torch.inference_mode():
+            if a.chunked_ablation:
+                run_chunked_ablation(torch,model,a,cases,q,persist)
+                q["complete"]=True
+                return
             for b,c in cases:
                 try:
                     row=gpu_case(torch,model,b,c,a.gpu_warmup,a.gpu_steps)
@@ -407,6 +498,7 @@ def main():
     p.add_argument("--output-dir",type=Path,required=True)
     p.add_argument("--phase",choices=("all","host","gpu"),default="all")
     p.add_argument("--cases",nargs="+")
+    p.add_argument("--chunked-ablation",action="store_true")
     p.add_argument("--host-warmup",type=int,default=1)
     p.add_argument("--host-steps",type=int,default=3)
     p.add_argument("--gpu-warmup",type=int,default=2)
@@ -421,6 +513,8 @@ def main():
             or not 1<=a.gpu_warmup<=10 or not 1<=a.gpu_steps<=30
             or (a.phase!="host" and a.model_path is None)):
         p.error("Linux, fresh output, positive bounded repeats and model required")
+    if a.chunked_ablation and (a.phase!="gpu" or any(b<=32 for b,c in cases)):
+        p.error("Chunked ablation requires --phase gpu and eager cases above C32")
     configure_linux_threading()
     if a.model_path:
         a.model_path=a.model_path.resolve(strict=True)

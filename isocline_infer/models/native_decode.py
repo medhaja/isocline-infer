@@ -7,6 +7,7 @@ import os
 import torch
 
 from isocline_infer.models.paged_attention import vectorized_decode_attention
+from isocline_infer.models.chunked_decode import DecodeChunks
 from isocline_infer.models.attention_precision import fp32_attention_enabled
 
 NATIVE_PAGED_ATTENTION_ENABLED = os.environ.get("ISOCLINE_INFER_NATIVE_PAGED_ATTENTION", "0") == "1"
@@ -85,6 +86,15 @@ def select_backend(rows, width):
 
 
 def decode_attention(q, cache, layer_idx, metadata):
+    if isinstance(metadata, DecodeChunks):
+        # Use the proven vectorized reference per bounded chunk. In
+        # particular, do not introduce an experimental native kernel into
+        # this ablation. Concatenate in the original packed query order.
+        return torch.cat([
+            vectorized_decode_attention(q[:, :, a:b, :], cache, layer_idx, (slots, valid))
+            for a, b, slots, valid in metadata.entries
+        ], dim=2)
+
     def fallback():
         return vectorized_decode_attention(q, cache, layer_idx, metadata)
 
