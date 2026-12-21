@@ -15,6 +15,9 @@ from isocline_infer.engine.batch import PackedBatch
 
 
 BATCH_SIZES = (1, 2, 4, 8, 16, 32)
+HIGH_GRAPH_SIZES = (64,128,256)
+HIGH_GRAPH_FLAG = "ISOCLINE_INFER_HIGH_CONCURRENCY_GRAPH"
+HIGH_GRAPH_CAP = 65536
 CONTEXT_BUCKETS = (64, 128, 256, 512)
 EXTENDED_CONTEXT_BUCKETS = CONTEXT_BUCKETS + (1024, 2048)
 
@@ -50,7 +53,7 @@ def parse_context_padding_ratio(value):
 
 
 def classify_graph(batch, padded=False, max_context_padding_ratio=2.0, *,
-                   context_buckets=CONTEXT_BUCKETS, long_graph_max_batch=4):
+                   context_buckets=CONTEXT_BUCKETS, long_graph_max_batch=4, high_concurrency=False):
     """Return (key, reason); reasons are mutually exclusive."""
     n = len(batch.segments)
     if n == 0:
@@ -64,12 +67,18 @@ def classify_graph(batch, padded=False, max_context_padding_ratio=2.0, *,
         if segment.start != i or segment.read_slots.numel() != segment.past_length + 1:
             return None, "invalid_metadata"
         lengths.append(segment.past_length + 1)
-    size = next((b for b in BATCH_SIZES if b >= n), None) if padded else (n if n in BATCH_SIZES else None)
+    high = high_concurrency and n in HIGH_GRAPH_SIZES
+    size = n if high else (next((b for b in BATCH_SIZES if b >= n), None)
+                           if padded else (n if n in BATCH_SIZES else None))
     if size is None:
         return None, "unsupported_batch_size"
     width = next((w for w in context_buckets if w >= max(lengths)), None)
     if width is None:
         return None, "unsupported_context_length"
+    # Only exact high-concurrency batch sizes, bounded uniform contexts,
+    # and existing vectorized gather budget. No new long-context support.
+    if high and (width>512 or size*width>HIGH_GRAPH_CAP or len(set(lengths))!=1):
+        return None,"high_concurrency_limit"
     if width > CONTEXT_BUCKETS[-1] and size > long_graph_max_batch:
         return None, "long_context_batch_limit"
     if n * width > max_context_padding_ratio * sum(lengths) and width > 64:
@@ -83,6 +92,14 @@ def graph_key(batch, padded=False, max_context_padding_ratio=2.0):
 
 def prepare_slots(batch, width):
     """Pad using a valid historical slot, never an uninitialized cache slot."""
+    dense=getattr(batch,"dense_decode_slots",None)
+    if dense is not None:
+        n,length=dense.shape
+        if n!=len(batch.segments) or not 0<length<=width:
+            raise ValueError("Invalid compact graph context length")
+        padded=torch.cat((dense,dense[:,:1].expand(-1,width-length)),dim=1)
+        valid=(torch.arange(width,device=dense.device)[None,:]<length).expand(n,-1).contiguous()
+        return padded.reshape(-1),valid
     rows = []
     lengths = []
     for segment in batch.segments:
@@ -178,6 +195,17 @@ def update_static_metadata(entry, batch, scratch, *, fused_extension=None):
         # Refresh all indices in case the preceding replay was exact-size.
         static.last_indices.copy_(entry.row_indices)
     rows = entry.slots.view(size, width)
+    dense=getattr(batch,"dense_decode_slots",None)
+    if dense is not None and not extra:
+        if tuple(dense.shape)!=(n,lengths[0]) or any(length!=lengths[0] for length in lengths):
+            raise ValueError("Invalid uniform graph slots")
+        length=lengths[0]
+        rows[:,:length].copy_(dense)
+        if length<width:
+            rows[:,length:].copy_(dense[:,:1].expand(-1,width-length))
+        entry.valid[:,:length].fill_(True)
+        entry.valid[:,length:].fill_(False)
+        return False
     for i, (segment, length) in enumerate(zip(batch.segments, lengths)):
         slots = segment.read_slots
         rows[i, :length].copy_(slots)
@@ -199,6 +227,12 @@ class BatchedDecodeGraphs:
         self.cache = cache
         self.device = device
         self.entries = {}
+        self.high_concurrency=os.environ.get(HIGH_GRAPH_FLAG,"0")=="1"
+        # High graphs are supported only with plain FP16 paged cache.
+        if self.high_concurrency:
+            from isocline_infer.memory.paged_cache import PagedKVCache
+            self.high_concurrency=(type(cache) is PagedKVCache and cache.dtype==torch.float16
+                                   and torch.device(device).type=="cuda")
         self.max_context_padding_ratio = parse_context_padding_ratio(
             os.environ.get("ISOCLINE_INFER_MAX_CONTEXT_PADDING_RATIO", "2.0")
         )
@@ -269,6 +303,7 @@ class BatchedDecodeGraphs:
             "context_buckets": list(self.context_buckets),
             "long_graph_max_batch": self.long_graph_max_batch,
             "registry_capacity": self.max_graphs,
+            "high_concurrency_enabled": self.high_concurrency,
             "registry_size": len(self.entries),
             "fallback_reasons": dict(self.fallback_reasons),
             "replays_by_key": dict(self.replays_by_key),
@@ -346,7 +381,8 @@ class BatchedDecodeGraphs:
         key, reason = classify_graph(batch, padded=self.padded,
                                      max_context_padding_ratio=self.max_context_padding_ratio,
                                      context_buckets=self.context_buckets,
-                                     long_graph_max_batch=self.long_graph_max_batch)
+                                     long_graph_max_batch=self.long_graph_max_batch,
+                                     high_concurrency=self.high_concurrency)
         if key is None:
             return self._fallback(reason)
         if greedy:

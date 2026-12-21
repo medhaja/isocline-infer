@@ -34,16 +34,21 @@ def trace_attention(torch,rows):
             raise RuntimeError("Trace expected chunked metadata")
         candidate=original(q,cache,layer_idx,metadata)
         outputs=[]
-        # Trace uses uniform synthetic histories. No padding is expected.
+        # Trace operates outside capture. Reconstruct actual histories,
+        # including the aligned candidate's masked padding.
         for a,b,slots,valid in metadata.entries:
-            if not bool(valid.all().item()):
-                raise RuntimeError("Trace expected uniform full-width rows")
-            for i,read in enumerate(slots.view(b-a,-1),a):
-                outputs.append(paged_attention_reference(q[:,:,i:i+1,:],cache,layer_idx,read))
+            lengths=valid.sum(-1).tolist()
+            for j,read in enumerate(slots.view(b-a,-1)):
+                if not lengths[j] or not bool(valid[j,:lengths[j]].all().item()):
+                    raise RuntimeError("Trace expected a nonempty prefix mask")
+                i=a+j
+                outputs.append(paged_attention_reference(q[:,:,i:i+1,:],cache,layer_idx,read[:lengths[j]]))
         reference=torch.cat(outputs,dim=2)
         result=attention_errors(torch,reference,candidate)
         result.update(layer=int(layer_idx),q_absmax=float(q.abs().max().item()),
-                      reference_absmax=float(reference.abs().max().item()))
+                      reference_absmax=float(reference.abs().max().item()),
+                      candidate_stride=list(candidate.stride()),reference_stride=list(reference.stride()),
+                      chunk_widths=[int(valid.shape[1]) for _,_,_,valid in metadata.entries])
         rows.append(result)
         print("SAME_INPUT_ATTENTION",result,flush=True)
         return reference

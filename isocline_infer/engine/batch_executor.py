@@ -53,7 +53,9 @@ class BatchedModelExecutor(PrefixModelExecutor):
             and self.cache.dtype == torch.float16
         )
         from isocline_infer.engine.packed_metadata import COMPACT_FLAG
-        self.compact_decode_metadata = (self.packed_batch_metadata and self.decode_graphs is None
+        self.compact_decode_metadata = (self.packed_batch_metadata and (
+            self.decode_graphs is None or (self.decode_graphs.high_concurrency
+                and not self.decode_graphs.fused_metadata))
             and os.environ.get(COMPACT_FLAG,"0")=="1")
         self.compact_metadata_builds = 0
         self.packed_metadata_builds = 0

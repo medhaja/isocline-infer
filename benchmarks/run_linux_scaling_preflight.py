@@ -260,7 +260,9 @@ def gpu_case(torch,model,b,context,warmup,steps,*,probe_sink=None,trace_rows=Non
     from benchmarks.run_gpu_roofline import gpu_snapshot
     # Existing graph registry cannot capture >32 rows. Do not claim a
     # graph at those widths; bypass its otherwise unused scratch allocation.
-    graph=b<=32
+    from isocline_infer.engine.batched_graph import HIGH_GRAPH_FLAG
+    high_graph=(b>32 and os.environ.get(HIGH_GRAPH_FLAG,"0")=="1")
+    graph=b<=32 or high_graph
     os.environ["ISOCLINE_INFER_BATCHED_GRAPH"]="1" if graph else "0"
     torch.cuda.empty_cache()
     free,_=torch.cuda.mem_get_info()
@@ -295,7 +297,8 @@ def gpu_case(torch,model,b,context,warmup,steps,*,probe_sink=None,trace_rows=Non
         # Check full logits once on this synthetic KV fixture outside
         # the timed steps. Avoid an extra non-greedy graph capture.
         registry=ex.decode_graphs
-        ex.decode_graphs=None
+        if not high_graph:
+            ex.decode_graphs=None
         try:
             from contextlib import nullcontext
             from benchmarks.chunked_decode_trace import trace_attention
@@ -311,6 +314,15 @@ def gpu_case(torch,model,b,context,warmup,steps,*,probe_sink=None,trace_rows=Non
             del logits
         finally:
             ex.decode_graphs=registry
+        if high_graph:
+            if registry is None or registry.replays!=1 or registry.captures!=1:
+                raise RuntimeError("Full-logit high-concurrency graph did not replay")
+            row["full_probe_graph"]=registry.stats()
+            # Full logits and greedy graph pools need not coexist. Preserve
+            # stats, but release the full-logit entry before greedy capture.
+            registry.entries.clear()
+            gc.collect()
+            torch.cuda.empty_cache()
         if probe_only:
             return dict(row,status="ok",probe_only=True)
         samples=[]
@@ -393,12 +405,21 @@ def compare_probes(torch,ref,cand):
 def run_chunked_ablation(torch,model,a,cases,q,persist):
     from isocline_infer.models.chunked_decode import FLAG,CAP
     from isocline_infer.engine.packed_metadata import COMPACT_FLAG
+    HIGH_GRAPH_FLAG="ISOCLINE_INFER_HIGH_CONCURRENCY_GRAPH"
     compact=a.compact_ablation
-    flag=COMPACT_FLAG if compact else FLAG
-    name_candidate="compact" if compact else "chunked"
+    high_graph=getattr(a,"high_graph_ablation",False)
+    if high_graph:
+        # Compare the graph against the already-qualified compact eager
+        # path, not against the slower historical metadata implementation.
+        os.environ[COMPACT_FLAG]="1"
+        os.environ["ISOCLINE_INFER_PADDED_GRAPH"]="0"
+        os.environ["ISOCLINE_INFER_FUSED_GRAPH_METADATA"]="0"
+        os.environ["ISOCLINE_INFER_REUSE_GRAPH_METADATA"]="1"
+    flag=HIGH_GRAPH_FLAG if high_graph else COMPACT_FLAG if compact else FLAG
+    name_candidate="high_graph" if high_graph else "compact" if compact else "chunked"
     q["experiment"]=name_candidate
     q["scope"]="matched eager synthetic KV ablation, same W8A8 model, fixed IDs; no HTTP or autoregressive quality claim"
-    q["correctness_policy"]=("bitwise exact full-probe logits and all fixed-step greedy IDs" if compact else
+    q["correctness_policy"]=("bitwise exact full-probe logits and all fixed-step greedy IDs" if compact or high_graph else
         "zero probe and fixed-step greedy mismatches; full-logit relative RMSE <=0.01, cosine >=0.9999")
     for b,c in cases:
         row=dict(batch=b,context_limit=c,sweeps=[])
@@ -429,7 +450,20 @@ def run_chunked_ablation(torch,model,a,cases,q,persist):
             sweep["parity"]=parity
             expected_builds=sum(b*(c-a.gpu_warmup-a.gpu_steps+j)>CAP
                                 for j in range(a.gpu_warmup+a.gpu_steps+1))
-            if compact:
+            if high_graph:
+                expected_builds=a.gpu_warmup+a.gpu_steps+1
+                sweep["expected_graph_replays"]=expected_builds
+                graph=cand.get("graph") or {}
+                sweep["activation_ok"]=(ref.get("graph") is None and
+                    graph.get("high_concurrency_enabled") is True and
+                    graph.get("captures")==2 and graph.get("replays")==expected_builds and
+                    graph.get("greedy_replays")==expected_builds-1 and graph.get("fallbacks")==0 and
+                    graph.get("registry_size")==1 and
+                    ref["packed_metadata"].get("compact_builds")==expected_builds and
+                    cand["packed_metadata"].get("compact_builds")==expected_builds and
+                    ref["packed_metadata"]["int64_values"]==cand["packed_metadata"]["int64_values"])
+                parity["passed"]=parity["passed"] and parity["max_abs_error"]==0
+            elif compact:
                 expected_builds=a.gpu_warmup+a.gpu_steps+1
                 sweep["expected_compact_builds"]=expected_builds
                 sweep["activation_ok"]=(ref["packed_metadata"].get("compact_builds",0)==0 and
@@ -455,7 +489,7 @@ def run_chunked_ablation(torch,model,a,cases,q,persist):
                                                for x in valid))
         row["min_speedup"]=min((x["speedup"] for x in valid),default=None)
         row["speed_qualified"]=(row["correctness_qualified"]
-                                and all(x.get("expected_compact_builds",x.get("expected_chunk_builds",0))>0 and x["speedup"]>1.05
+                                and all(x.get("expected_graph_replays",x.get("expected_compact_builds",x.get("expected_chunk_builds",0)))>0 and x["speedup"]>1.05
                                         for x in valid))
         persist()
 
@@ -464,6 +498,7 @@ def run_chunked_ablation(torch,model,a,cases,q,persist):
 def run_chunked_trace(torch,model,a,cases,q,persist):
     from isocline_infer.models.chunked_decode import FLAG
     q["scope"]="same-input attention diagnostics; synthetic KV, return reference to model; NOT timings"
+    q["chunk_alignment"]=a.chunk_alignment
     for b,c in cases:
         row=dict(batch=b,context_limit=c,layers=[])
         q["cases"].append(row)
@@ -493,7 +528,9 @@ def run_gpu(a,cases,commit):
     settings=plan("small-fp16",model_path=a.model_path)["environment"]
     settings.update(overrides("tuned"))
     settings.update(ISOCLINE_INFER_W8A8_GRAPH_PLAN="",ISOCLINE_INFER_COLD_PREFILL_GRAPH="0",
-                    ISOCLINE_INFER_BATCHED_GRAPH="1",ISOCLINE_INFER_PROFILE="0",ISOCLINE_INFER_CHUNKED_DECODE="0",ISOCLINE_INFER_COMPACT_DECODE_METADATA="0")
+                    ISOCLINE_INFER_BATCHED_GRAPH="1",ISOCLINE_INFER_PROFILE="0",ISOCLINE_INFER_CHUNKED_DECODE="0",ISOCLINE_INFER_COMPACT_DECODE_METADATA="0",
+                    ISOCLINE_INFER_HIGH_CONCURRENCY_GRAPH="0",
+                    ISOCLINE_INFER_CHUNKED_DECODE_ALIGNMENT=str(a.chunk_alignment))
     env=clean_environment(os.environ,settings)
     os.environ.clear()
     os.environ.update(env)
@@ -523,7 +560,7 @@ def run_gpu(a,cases,commit):
                 run_chunked_trace(torch,model,a,cases,q,persist)
                 q["complete"]=True
                 return
-            if a.chunked_ablation or a.compact_ablation:
+            if a.chunked_ablation or a.compact_ablation or a.high_graph_ablation:
                 run_chunked_ablation(torch,model,a,cases,q,persist)
                 q["complete"]=True
                 return
@@ -554,6 +591,8 @@ def main():
     modes=p.add_mutually_exclusive_group()
     modes.add_argument("--chunked-ablation",action="store_true")
     modes.add_argument("--compact-ablation",action="store_true")
+    modes.add_argument("--high-graph-ablation",action="store_true")
+    p.add_argument("--chunk-alignment",type=int,choices=(1,2,8,16),default=1)
     modes.add_argument("--chunked-trace",action="store_true")
     p.add_argument("--host-warmup",type=int,default=1)
     p.add_argument("--host-steps",type=int,default=3)
@@ -569,11 +608,13 @@ def main():
             or not 1<=a.gpu_warmup<=10 or not 1<=a.gpu_steps<=30
             or (a.phase!="host" and a.model_path is None)):
         p.error("Linux, fresh output, positive bounded repeats and model required")
-    if (a.chunked_ablation or a.compact_ablation or a.chunked_trace) and (
+    if (a.chunked_ablation or a.compact_ablation or a.chunked_trace or a.high_graph_ablation) and (
             a.phase!="gpu" or any(b<=32 for b,c in cases)):
         p.error("Ablation/trace requires --phase gpu and eager cases above C32")
-    if a.compact_ablation and any(b*c>65536 for b,c in cases):
-        p.error("Compact ablation requires existing vectorized cases <=65536 slots")
+    if (a.compact_ablation or a.high_graph_ablation) and any(b*c>65536 for b,c in cases):
+        p.error("Compact/graph ablation requires existing vectorized cases <=65536 slots")
+    if a.high_graph_ablation and any(c>512 for b,c in cases):
+        p.error("High graph ablation is bounded to context <=512")
     if a.chunked_trace and any(b*(c-a.gpu_warmup-a.gpu_steps)<=65536 for b,c in cases):
         p.error("Trace requires chunked path at the initial full-logit probe")
     configure_linux_threading()

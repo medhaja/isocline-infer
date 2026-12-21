@@ -113,7 +113,7 @@ def paged_attention_reference(
     )
 
 
-def prepare_decode_batch(batch, *, chunked=False):
+def prepare_decode_batch(batch, *, chunked=False, chunk_alignment=1):
     """Build shared padded slot indices once per pure-decode forward.
 
     Mixed/prefill batches retain the reference path. With chunked=True,
@@ -134,11 +134,12 @@ def prepare_decode_batch(batch, *, chunked=False):
     if len(slots) * width > 2 * sum(lengths) or len(slots) * width > 65536:
         if not chunked:
             return None
-        from isocline_infer.models.chunked_decode import DecodeChunks, ranges, record
-        groups = ranges(lengths)
+        from isocline_infer.models.chunked_decode import DecodeChunks, ranges, record, aligned_width
+        groups = ranges(lengths,alignment=chunk_alignment)
         if groups is None:
             return None
-        entries = tuple((a, b, *_pad_decode_slots(slots[a:b], lengths[a:b]))
+        entries = tuple((a, b, *_pad_decode_slots(slots[a:b], lengths[a:b],
+                         width=aligned_width(max(lengths[a:b]),chunk_alignment)))
                         for a, b in groups)
         record(entries, len(slots))
         return DecodeChunks(entries)
@@ -154,9 +155,14 @@ def prepare_decode_batch(batch, *, chunked=False):
     return _pad_decode_slots(slots, lengths)
 
 
-def _pad_decode_slots(slots, lengths):
-    width = max(lengths)
+def _pad_decode_slots(slots, lengths, *, width=None):
+    actual=max(lengths)
+    width=actual if width is None else width
+    if width<actual:
+        raise ValueError("Padding width shorter than a real history")
     padded = torch.nn.utils.rnn.pad_sequence(slots, batch_first=True)
+    if width>actual:
+        padded=torch.cat((padded,padded[:,:1].expand(-1,width-actual)),dim=1)
     length_tensor = torch.tensor(lengths, device=padded.device)
     valid = torch.arange(width, device=padded.device)[None, :] < length_tensor[:, None]
     # Duplicate a valid slot for padding; never read uninitialized cache slots.

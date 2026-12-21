@@ -204,7 +204,8 @@ class QwenModel(nn.Module):
                     from isocline_infer.memory.paged_cache import PagedKVCache
                     chunked = (type(cache) is PagedKVCache and cache.dtype == torch.float16
                                and cache.device.type == "cuda" and not torch.is_grad_enabled())
-                decode_metadata = prepare_decode_batch(batch, chunked=chunked)
+                alignment=int(os.environ.get("ISOCLINE_INFER_CHUNKED_DECODE_ALIGNMENT","1")) if chunked else 1
+                decode_metadata = prepare_decode_batch(batch, chunked=chunked,chunk_alignment=alignment)
 
         hidden_states = self.embed_tokens(
             batch.input_ids
