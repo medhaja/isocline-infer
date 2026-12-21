@@ -67,6 +67,9 @@ class BatchedModelExecutor(PrefixModelExecutor):
         if mode != "off":
             from isocline_infer.models.w8a8_model import stats as w8a8_stats, tuned_stats
             stats["w8a8"] = dict(mode=mode,host_calls=w8a8_stats(),tuned_gemm=tuned_stats())
+        if getattr(self.model,"w8a8_decode_graph_widths",None):
+            from isocline_infer.models.w8a8_decode_model import stats as decode_stats
+            stats["w8a8_decode"] = decode_stats(self.model)
         return stats
 
     def additional_blocks(self, state, count):
@@ -248,8 +251,11 @@ class BatchedModelExecutor(PrefixModelExecutor):
             batch = self.build_batch(items)
             build_done = time.perf_counter() if profile else 0.0
 
+            graph_kwargs = {}
+            if getattr(self.model, "w8a8_decode_graph_widths", None):
+                graph_kwargs["decode_only"] = all(item.is_decode is True for item in items)
             logits = (
-                self.decode_graphs.try_forward(batch, greedy=greedy)
+                self.decode_graphs.try_forward(batch, greedy=greedy, **graph_kwargs)
                 if self.decode_graphs is not None else None
             )
             if logits is None:

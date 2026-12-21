@@ -126,7 +126,7 @@ def mixed_history(torch,model,prompts,*,teacher=None,reference=None,actual=False
         observe(out,0,32,0)
         for step,b in enumerate(SCHEDULE,1):
             for lo,hi in groups(32,b):
-                batch=[BatchItem(states[i],[prompts[i][127+step] if actual else teacher[step-1][i]])
+                batch=[BatchItem(states[i],[prompts[i][127+step] if actual else teacher[step-1][i]],is_decode=True)
                        for i in range(lo,hi)]
                 out=ex.execute_batch(batch,greedy=False)
                 observe(out,lo,hi,step)

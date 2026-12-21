@@ -12,6 +12,10 @@ class BatchItem:
 
     token_ids: list[int]
 
+    # Only the scheduler (or a controlled decode benchmark) supplies this.
+    # A one-token prefill tail is not decode.
+    is_decode: bool = False
+
 
 @dataclass
 class BatchSegment:

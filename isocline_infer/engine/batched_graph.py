@@ -133,6 +133,7 @@ class GraphEntry:
     columns: torch.Tensor = None
     row_indices: torch.Tensor = None
     greedy: bool = False
+    native_w8a8: bool = False
 
 
 @torch.inference_mode()
@@ -291,7 +292,8 @@ class BatchedDecodeGraphs:
 
     @staticmethod
     def _key_label(key):
-        return f"{key[0]}x{key[1]}" + (":greedy" if len(key) == 3 else "")
+        return (f"{key[0]}x{key[1]}" + (":greedy" if True in key[2:] else "")
+                + (":w8a8" if "w8a8" in key[2:] else ""))
 
     def _new_entry(self, batch, slots, valid):
         # All static tensors have stable addresses for the life of the graph.
@@ -309,9 +311,14 @@ class BatchedDecodeGraphs:
         return entry
 
     def _forward(self, entry):
-        logits = self.model.forward_batch(
-            entry.batch, self.cache, decode_metadata=(entry.slots, entry.valid)
-        )
+        if entry.native_w8a8:
+            from isocline_infer.models.w8a8_decode_adaptive import native_capture
+            with native_capture():
+                logits = self.model.forward_batch(
+                    entry.batch, self.cache, decode_metadata=(entry.slots, entry.valid))
+        else:
+            logits = self.model.forward_batch(
+                entry.batch, self.cache, decode_metadata=(entry.slots, entry.valid))
         return logits.argmax(dim=-1) if entry.greedy else logits
 
     def _capture(self, entry):
@@ -334,7 +341,7 @@ class BatchedDecodeGraphs:
         self.captures += 1
 
     @torch.inference_mode()
-    def try_forward(self, batch, *, greedy=False):
+    def try_forward(self, batch, *, greedy=False, decode_only=False):
         start = time.perf_counter() if self.profile else 0.0
         key, reason = classify_graph(batch, padded=self.padded,
                                      max_context_padding_ratio=self.max_context_padding_ratio,
@@ -344,6 +351,13 @@ class BatchedDecodeGraphs:
             return self._fallback(reason)
         if greedy:
             key = (*key, True)
+        native = False
+        widths = getattr(self.model,"w8a8_decode_graph_widths",None)
+        if widths:
+            from isocline_infer.models.w8a8_decode_adaptive import native_graph_allowed
+            native = native_graph_allowed(key,batch.num_tokens,decode_only,widths)
+        if native:
+            key = (*key,"w8a8")
         label = self._key_label(key)
         if key not in self.entries and len(self.entries) >= self.max_graphs:
             self.registry_misses[label] += 1
@@ -364,6 +378,7 @@ class BatchedDecodeGraphs:
             before = self._memory_stats()
             entry = self._new_entry(batch, slots, valid)
             entry.greedy = greedy
+            entry.native_w8a8 = native
             # Capture failures propagate: do not silently continue after a CUDA
             # error. Existing executor rollback and synchronization handle it.
             self._capture(entry)

@@ -176,6 +176,18 @@ def load_model(
             from isocline_infer.models.w8a8_model import enable_w8a8
             enable_w8a8(model, w8a8_mode)
 
+    graph_plan = os.environ.get("ISOCLINE_INFER_W8A8_GRAPH_PLAN","")
+    if graph_plan:
+        from isocline_infer.models.w8a8_decode_adaptive import parse_serving_plan,activate_width_plan
+        from isocline_infer.models.w8a8_decode_model import prepare
+        import json
+        if w8a8_mode!="smooth_combined" or weight_quantization!="fp16":
+            raise ValueError("Experimental W8A8 graph plan requires smoothed FP16 source")
+        selected=parse_serving_plan(graph_plan)
+        added=prepare(model)
+        activate_width_plan(model,selected,graph_only=True)
+        print("[Isocline Infer] W8A8 graph plan: "+json.dumps(dict(plan=selected,additional_bytes=added)),flush=True)
+
     if weight_quantization == "int8":
         from isocline_infer.models.quantization import quantize_model_int8
 

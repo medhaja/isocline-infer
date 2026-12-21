@@ -7,6 +7,7 @@ from collections import Counter
 import torch
 from torch import nn
 
+from isocline_infer.models.w8a8_decode_adaptive import capture_enabled
 from isocline_infer.models.w8a8_decode_policy import MODES,GEOMETRY,select
 from isocline_infer.models.w8a8_model import eligible,signature
 from isocline_infer.kernels.w8a8_native_split import pack_weights,linear as native_linear
@@ -19,6 +20,7 @@ class DecodeStage(nn.Module):
         self.kind=kind
         self.mode="off"
         self.selected_widths=None
+        self.graph_only=False
         self.calls=Counter()
         n,k=mod.w8a8_weight.shape
         if GEOMETRY[kind]!=(k,n) or mod.w8a8_inverse is None:
@@ -35,7 +37,7 @@ class DecodeStage(nn.Module):
         return tuple(signature(w) for w in (mod.w8a8_weight,mod.w8a8_scales,mod.w8a8_inverse))
 
     def forward(self,x,mod,weights):
-        if (self.mode=="off" or self.training or mod.training or torch.is_grad_enabled()
+        if (self.mode=="off" or (self.graph_only and not capture_enabled()) or self.training or mod.training or torch.is_grad_enabled()
                 or x.ndim<1 or not x.is_cuda or x.dtype!=torch.float16 or not x.is_contiguous()):
             return None
         n,k=mod.w8a8_weight.shape
@@ -97,7 +99,9 @@ def activate(model,mode):
             cache=mod.w8a8_decode_cache
             cache.mode=mode
             cache.selected_widths=None
+            cache.graph_only=False
             cache.calls.clear()
+    model.w8a8_decode_graph_widths=frozenset()
     model.w8a8_decode_mode=mode
 
 

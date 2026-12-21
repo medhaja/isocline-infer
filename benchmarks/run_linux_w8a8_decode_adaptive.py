@@ -76,7 +76,7 @@ def mixed_timings(torch,model,prompts,teacher):
             ex.execute_batch([BatchItem(s,p) for s,p in zip(states,prompts)],greedy=True)
             for step,b in enumerate(SCHEDULE,1):
                 for lo,hi in groups(32,b):
-                    items=[BatchItem(states[i],[teacher[step-1][i]]) for i in range(lo,hi)]
+                    items=[BatchItem(states[i],[teacher[step-1][i]],is_decode=True) for i in range(lo,hi)]
                     torch.cuda.synchronize()
                     start=time.perf_counter()
                     ids=ex.execute_batch(items,greedy=True)

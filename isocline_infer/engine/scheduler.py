@@ -249,7 +249,7 @@ class ContinuousBatchingScheduler:
             ]
 
             items.append(
-                BatchItem(request.state, tokens)
+                BatchItem(request.state, tokens, is_decode=request.is_decode)
             )
 
             requests.append(request)
