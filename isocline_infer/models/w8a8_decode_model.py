@@ -18,6 +18,7 @@ class DecodeStage(nn.Module):
         super().__init__()
         self.kind=kind
         self.mode="off"
+        self.selected_widths=None
         self.calls=Counter()
         n,k=mod.w8a8_weight.shape
         if GEOMETRY[kind]!=(k,n) or mod.w8a8_inverse is None:
@@ -41,6 +42,8 @@ class DecodeStage(nn.Module):
         if x.shape[-1]!=k:
             return None
         m=x.numel()//k
+        if self.selected_widths is not None and m not in self.selected_widths:
+            return None
         variant=select(self.kind,m,k,n,self.mode)
         if (variant is None or len(weights)!=len(self.raw_sigs) or self.signatures(mod)!=self.buffer_sigs
                 or any(not eligible(x,w,s) for w,s in zip(weights,self.raw_sigs))
@@ -93,6 +96,7 @@ def activate(model,mode):
         for mod in (layer.mlp.w8a8_gate_up,layer.mlp.down_proj):
             cache=mod.w8a8_decode_cache
             cache.mode=mode
+            cache.selected_widths=None
             cache.calls.clear()
     model.w8a8_decode_mode=mode
 
