@@ -331,6 +331,15 @@ class BatchedModelExecutor(PrefixModelExecutor):
 
         if profile:
             end = time.perf_counter()
+            self.last_profile = {
+                "preflight_ms": (preflight_done-started)*1000,
+                "reserve_ms": (reserve_done-preflight_done)*1000,
+                "metadata_ms": (build_done-reserve_done)*1000,
+                "forward_host_ms": (forward_done-build_done)*1000,
+                "sync_wait_ms": (sync_done-forward_done)*1000,
+                "commit_ms": (end-sync_done)*1000,
+                "executor_ms": (end-started)*1000,
+            }
             print(
                 f"BATCH PROFILE | Requests={len(items)} | Tokens={batch.num_tokens} | "
                 f"Preflight={(preflight_done-started)*1000:.2f}ms | "

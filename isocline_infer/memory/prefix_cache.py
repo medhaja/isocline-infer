@@ -139,6 +139,12 @@ class PrefixCache:
         if required < 0:
             raise ValueError("Invalid block requirement")
 
+        # No eviction is necessary when the free pool can satisfy the
+        # whole reservation. In steady-state decode this is called per
+        # scheduled request, often with required == 0.
+        if required <= self.allocator.num_free:
+            return
+
         evictable = sum(
             self.allocator.ref_count(e.block_id) == 1
             for e in self.entries.values()
