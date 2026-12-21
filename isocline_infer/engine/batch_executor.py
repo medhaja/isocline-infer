@@ -38,6 +38,11 @@ class BatchedModelExecutor(PrefixModelExecutor):
             and self.device.type == "cuda"
             else None
         )
+        from isocline_infer.engine.cold_prefill_graph import enabled as prefill_graph_enabled, FLAG
+        self.cold_prefill_graphs = None
+        if prefill_graph_enabled(os.environ.get(FLAG,"0")):
+            from isocline_infer.engine.cold_prefill_graph import ColdPrefillGraphs
+            self.cold_prefill_graphs = ColdPrefillGraphs(self.model,self.cache,self.device)
         self.graph_greedy = os.environ.get("ISOCLINE_INFER_GRAPH_GREEDY", "0") == "1"
         self.profile = os.environ.get("ISOCLINE_INFER_PROFILE", "0") == "1"
         from isocline_infer.memory.paged_cache import PagedKVCache
@@ -54,6 +59,8 @@ class BatchedModelExecutor(PrefixModelExecutor):
         stats = super().memory_stats()
         if self.decode_graphs is not None:
             stats["decode_graphs"] = self.decode_graphs.stats()
+        if self.cold_prefill_graphs is not None:
+            stats["cold_prefill_graphs"] = self.cold_prefill_graphs.stats()
         if self.packed_batch_metadata:
             stats["packed_batch_metadata"] = dict(
                 builds=self.packed_metadata_builds, int64_values=self.packed_metadata_values)
@@ -258,6 +265,8 @@ class BatchedModelExecutor(PrefixModelExecutor):
                 self.decode_graphs.try_forward(batch, greedy=greedy, **graph_kwargs)
                 if self.decode_graphs is not None else None
             )
+            if logits is None and self.cold_prefill_graphs is not None:
+                logits = self.cold_prefill_graphs.try_forward(batch,greedy=greedy)
             if logits is None:
                 logits = self.model.forward_batch(batch, self.cache)
                 if greedy:
