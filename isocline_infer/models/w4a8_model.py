@@ -8,14 +8,14 @@ from collections import Counter
 
 import torch
 from torch import nn
-from isocline_infer.models.w4a8_policy import GEOMETRY,MODES,select_native_variant
+from isocline_infer.models.w4a8_policy import GEOMETRY,MODES,select_native_variant,select_g32_variant
 from isocline_infer.models.w8a8_model import (
     AdaptiveW8A8Linear,PackedW8A8GateUp,signature,
 )
 
 
 class PackedW4A8Cache(nn.Module):
-    def __init__(self,kind,raw,inverse,*,prequantized=None,group_size=64):
+    def __init__(self,kind,raw,inverse,*,prequantized=None,group_size=64,native_g32=False):
         super().__init__()
         from isocline_infer.kernels.w4a8_triton import quantize_weights
         from isocline_infer.kernels.w4a8_native import pack_weights
@@ -26,9 +26,11 @@ class PackedW4A8Cache(nn.Module):
             raise ValueError("Require measured frozen smoothed CUDA projection")
         if group_size not in (16,32,64) or (group_size!=64 and kind!="head"):
             raise ValueError("Narrow-group reference path is head-only")
+        if native_g32 and (group_size!=32 or kind!="head"):
+            raise ValueError("Native G32 supports the measured head only")
         self.kind=kind
         self.group_size=group_size
-        self.backend="native" if group_size==64 else "triton_reference"
+        self.backend="native_g32" if native_g32 else "native" if group_size==64 else "triton_reference"
         self.k,self.n=GEOMETRY[kind]
         self.inverse_sig=signature(inverse)
         self.mode="off"
@@ -43,12 +45,19 @@ class PackedW4A8Cache(nn.Module):
                         or p.device!=raw.device or s.device!=raw.device
                         or not p.is_contiguous() or not s.is_contiguous()):
                     raise ValueError("Invalid calibrated W4A8 buffers")
-            self.register_buffer("packed",pack_weights(p) if group_size==64 else p,persistent=False)
+            if native_g32:
+                from isocline_infer.kernels.w4a8_g32_native import pack_weights as pack_g32
+                p=pack_g32(p,s)
+                s=None # FP32 scales are interleaved in packed cache.
+            elif group_size==64:
+                p=pack_weights(p)
+            self.register_buffer("packed",p,persistent=False)
             self.register_buffer("scales",s,persistent=False)
         self.eval()
 
     def forward(self,x,inverse):
-        variant=select_native_variant(self.kind,x.numel()//self.k,self.k,self.n,self.mode)
+        selector=select_g32_variant if self.backend=="native_g32" else select_native_variant
+        variant=selector(self.kind,x.numel()//self.k,self.k,self.n,self.mode)
         if (variant is None or self.training or torch.is_grad_enabled()
                 or inverse is None or signature(inverse)!=self.inverse_sig
                 or not x.is_cuda or x.dtype!=torch.float16 or not x.is_contiguous()
@@ -57,6 +66,9 @@ class PackedW4A8Cache(nn.Module):
         if self.backend=="native":
             from isocline_infer.kernels.w4a8_native import linear
             out=linear(x,self.packed,self.scales,group_size=64,variant=variant,inverse_scale=inverse)
+        elif self.backend=="native_g32":
+            from isocline_infer.kernels.w4a8_g32_native import linear
+            out=linear(x,self.packed,variant=variant,inverse_scale=inverse)
         else:
             from isocline_infer.kernels.w4a8_triton import linear
             m=x.numel()//self.k
@@ -71,9 +83,9 @@ def _targets(model):
 
 
 @torch.no_grad()
-def prepare_w4a8(model,*,hessians=None,row_chunk=8192,group_size=64):
-    if group_size not in (16,32,64) or (group_size!=64 and hessians is not None):
-        raise ValueError("Narrow-group preflight uses maxabs calibration only")
+def prepare_w4a8(model,*,hessians=None,row_chunk=8192,group_size=64,native_g32=False,covariance_mix=1.0):
+    if group_size not in (16,32,64) or (group_size==16 and hessians is not None) or (native_g32 and group_size!=32):
+        raise ValueError("Unsupported group/backend/calibration combination")
     cfg=model.config
     if (model.training or getattr(model,"w8a8_mode",None)!="smooth_combined"
             or (cfg.hidden_size,cfg.intermediate_size,cfg.num_hidden_layers,cfg.vocab_size)!=(896,4864,24,151936)
@@ -91,19 +103,24 @@ def prepare_w4a8(model,*,hessians=None,row_chunk=8192,group_size=64):
     if group_size==64:
         from isocline_infer.kernels.w4a8_native import load_extension
         load_extension()  # compile before graph capture
+    elif native_g32:
+        from isocline_infer.kernels.w4a8_g32_native import load_extension
+        load_extension()
     calibration={}
-    if hessians is not None and set(hessians)!={"head"}|{f"{i}.gate_up" for i in range(24)}:
+    expected={"head"} if group_size!=64 else {"head"}|{f"{i}.gate_up" for i in range(24)}
+    if hessians is not None and set(hessians)!=expected:
         raise ValueError("Invalid Hessian projection set")
     def build(kind,key,raw,module):
         prequantized=None
         if hessians is not None:
             from isocline_infer.models.w4a8_calibration import quantize_hessian_w4
             p,s,report=quantize_hessian_w4(raw,module.w8a8_weight,module.w8a8_scales,
-                                          module.w8a8_inverse,hessians[key],row_chunk=row_chunk)
+                                          module.w8a8_inverse,hessians[key],row_chunk=row_chunk,
+                                          group_size=group_size,covariance_mix=covariance_mix)
             calibration[key]=report
             prequantized=(p,s)
             print("W4A8 CALIBRATION",key,report,flush=True)
-        return PackedW4A8Cache(kind,raw,module.w8a8_inverse,prequantized=prequantized,group_size=group_size)
+        return PackedW4A8Cache(kind,raw,module.w8a8_inverse,prequantized=prequantized,group_size=group_size,native_g32=native_g32)
     prepared=[build("head","head",model.lm_head.weight,model.lm_head)]
     for index,layer in enumerate(model.model.layers if group_size==64 else []):
         mlp=layer.mlp
@@ -115,9 +132,9 @@ def prepare_w4a8(model,*,hessians=None,row_chunk=8192,group_size=64):
         module.w4a8_cache=cache
     model.w4a8_mode="off"
     model.w4a8_group_size=group_size
-    model.w4a8_backend="native" if group_size==64 else "triton_reference"
+    model.w4a8_backend="native_g32" if native_g32 else "native" if group_size==64 else "triton_reference"
     model.w4a8_calibration=calibration
-    return sum(c.packed.numel()*c.packed.element_size()+c.scales.numel()*c.scales.element_size()
+    return sum(c.packed.numel()*c.packed.element_size()+(c.scales.numel()*c.scales.element_size() if c.scales is not None else 0)
                for c in prepared)
 
 
