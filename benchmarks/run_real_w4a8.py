@@ -31,8 +31,8 @@ LEGAL_CASES=set(DEFAULT_CASES)|{"gate_up:16","gate_up:128","gate_up:512","down:1
 GROUPS=(0,64,128)
 
 
-def parse_cases(values):
-    if not values or len(set(values))!=len(values) or not set(values)<=LEGAL_CASES:
+def parse_cases(values,legal_cases=LEGAL_CASES):
+    if not values or len(set(values))!=len(values) or not set(values)<=legal_cases:
         raise ValueError("Require unique measured projection shapes")
     return [(v.split(":")[0],int(v.split(":")[1])) for v in values]
 
@@ -177,7 +177,8 @@ def benchmark_case(torch,kind,m,mod,packed,scales,g,panels,repeats,update):
     return result
 
 
-def main(*, benchmark=benchmark_case, default_cases=DEFAULT_CASES, scope=None, groups=GROUPS):
+def main(*, benchmark=benchmark_case, default_cases=DEFAULT_CASES, scope=None, groups=GROUPS,
+         legal_cases=LEGAL_CASES, with_layer=False, reference_label=None):
     p=argparse.ArgumentParser(description=scope or __doc__)
     p.add_argument("--model-path",type=Path,required=True)
     p.add_argument("--baseline-dir",type=Path,required=True)
@@ -191,7 +192,7 @@ def main(*, benchmark=benchmark_case, default_cases=DEFAULT_CASES, scope=None, g
     if (sys.platform!="linux" or a.output_dir.exists() or not 1<=a.repeats<=100
             or not a.groups or len(set(a.groups))!=len(a.groups)):
         p.error("Linux, fresh output, unique groups, 1-100 repeats required")
-    cases=parse_cases(a.cases)
+    cases=parse_cases(a.cases,legal_cases)
     configure_linux_threading()
     model_path=a.model_path.resolve(strict=True)
     manifest,prior,_=baseline(a.baseline_dir,model_path)
@@ -233,7 +234,7 @@ def main(*, benchmark=benchmark_case, default_cases=DEFAULT_CASES, scope=None, g
               model=str(model_path),runtime=runtime,triton=triton.__version__,
               commit=subprocess.check_output(["git","rev-parse","HEAD"],cwd=ROOT,text=True).strip(),
               workload_sha256=digest(manifest),prompt_sha256=[digest(p) for p in prompts],
-              layer=LAYER,complete=False,reference="fastest qualified exact tuned W8A8 tiles when measured",
+              layer=LAYER,complete=False,reference=reference_label or "fastest qualified exact tuned W8A8 tiles when measured",
               group_modes=a.groups,groups_scale="FP32 per-channel (0) or per K group",
               gpu_before=gpu_snapshot(),results={})
     def persist(): save(a.output_dir/"summary.json",meta)
@@ -267,7 +268,8 @@ def main(*, benchmark=benchmark_case, default_cases=DEFAULT_CASES, scope=None, g
                             meta["results"][key]=result
                             persist()
                         r=benchmark(torch,kind,m,mod,packed,scales,g,
-                            [panel(s,kind,m) for s in snaps],a.repeats,update)
+                            [panel(s,kind,m) for s in snaps],a.repeats,update,
+                            **({"layer":layer} if with_layer else {}))
                         update(r)
                         print("RANKED",key,r["ranked"],flush=True)
                     del packed,scales
