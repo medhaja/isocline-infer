@@ -94,6 +94,7 @@ class MLPDispatch(nn.Module):
         super().__init__()
         self.index=index
         self.mode="off"
+        self.selected_width=None
         self.calls=Counter()
         self.register_buffer("gate",gate,persistent=False)
         self.register_buffer("down",down,persistent=False)
@@ -120,6 +121,8 @@ class MLPDispatch(nn.Module):
                 or torch.cuda.get_device_capability(x.device)!=(8,6)):
             return None
         width=x.numel()//896
+        if self.selected_width is not None and width!=self.selected_width:
+            return None
         gate=select("gate_up",width,self.mode,896,9728)
         down=select("down",width,self.mode,4864,896)
         if gate is None and down is None:
@@ -177,6 +180,7 @@ def activate(model,mode):
     for layer in model.model.layers:
         c=layer.mlp.w4a8_mlp
         c.mode=mode
+        c.selected_width=None
         c.calls.clear()
     model.w4a8_mlp_mode=mode
 
