@@ -81,3 +81,25 @@ Record actual-label NLL, reference and candidate top-two margins at flips,
 and distinct source/step pairs (replicated rows are not independent evidence).
 No throughput claim, and no relaxation of the existing parity gate.
 Graph integration and this diagnostic still require owner GPU validation.
+
+## Owner direct graph and margin results (2026-12-22)
+
+Commit `73243f3`; 31 tests passed. Each graph reproduced the direct eager
+full-logit probe bitwise and all fixed-teacher greedy steps in both orders.
+
+| Rows/context | Direct eager TPS range | Direct graph TPS range | Speedup range |
+|---|---:|---:|---:|
+| 64/256 | 3942–3951 | 8027–8093 | 2.03–2.05x |
+| 128/256 | 7259–7288 | 9820–9935 | 1.35–1.36x |
+| 256/256 | 11619–11675 | 12192–12228 | 1.047–1.049x |
+| 128/512 | 7090–7178 | 8675–8705 | 1.21–1.22x |
+| 256/512 | 10090–10103 | 10549–10562 | 1.044–1.047x |
+
+The C256 graph speedups missed the existing >1.05x threshold.
+C256/256 and the other two originally failing direct-vs-gathered shapes
+remain unqualified against strict greedy parity; graph parity is a
+different criterion. All three had one distinct source/step mismatch
+on the 12-source fixture (5, 21, 10 replicated rows, respectively).
+Max reference margins were 0.015625, 0, 0.015625; mean actual-label NLL
+deltas were -0.000405, -0.000254, -0.000761. This supports a near-tie
+interpretation, not a broad model quality claim. No gate change.
