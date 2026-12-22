@@ -37,3 +37,22 @@ order; do not waive strict greedy parity.
 These are executor decode TPS on replicated independent histories,
 excluding prefill, HTTP, and output transfer; not free-running
 generation, competitor comparison, or production-ready capacity.
+
+## Owner results (2026-12-22, c5e0d5a)
+23 tests passed. Graph throughput, mean across two reversed trials:
+| Rows/context | Mean TPS | Peak allocated MiB |
+|---|---:|---:|
+| 256/128 | 13321.76 | 1768.25 |
+| 384/128 | 13325.76 | 2111.46 |
+| 512/128 | 13670.68 | 2450.91 |
+| 256/256 | 12231.58 | 2249.77 |
+| 384/256 | 12212.38 | 2784.98 |
+| 512/256 | 12556.81 | 3316.44 |
+
+Peak 13703.30 TPS. All same-width eager/graph probes and greedy steps
+matched; wider cross-width parity failed for 512/128, 384/256, 512/256
+(one distinct source/step each order, 43/32/43 physical replica
+mismatches, respectively). No wider configuration passed the scaling
+gate; 512 rows only improves aggregate TPS ~2–3%, even with VRAM headroom.
+Batch-size saturation alone does not establish the exact GPU bottleneck.
+Retain opt-in; next investigate MLP quantization cost/accuracy.
