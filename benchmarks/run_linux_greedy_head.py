@@ -71,7 +71,9 @@ def winner_metrics(torch,logits,ids,scores):
                 max_reference_regret=float(regret.max()))
 
 
-def profile_panels(torch,model,rows,b,c,repeats,report):
+def profile_panels(torch,model,rows,b,c,repeats,report,*,panel_count=2):
+    if not 2<=panel_count<=8:
+        raise ValueError("Expected 2..8 real decode panels")
     from isocline_infer.engine.batch import BatchItem
     from isocline_infer.engine.batch_executor import BatchedModelExecutor
     from benchmarks.run_linux_g32_mlp_model import release
@@ -88,7 +90,7 @@ def profile_panels(torch,model,rows,b,c,repeats,report):
             raise RuntimeError("Expected block-table eager executor for fixed graph profiling")
         states=seed_histories(torch,ex,rows,b,c-8)
         panels=[]
-        for i in range(2):
+        for i in range(panel_count):
             logical=c-8+i
             for state in states:
                 ex.cache.reserve(state,1)
@@ -199,8 +201,8 @@ def run_case(torch,model,panels,repeats,report,persist):
     report["ranked"]=rank(report["sweeps"])
 
 
-def main():
-    p=argparse.ArgumentParser(description=__doc__)
+def main(*,scope=__doc__,prepare_runner=None,report_name="head.json",panel_count=2):
+    p=argparse.ArgumentParser(description=scope)
     p.add_argument("--model-path",type=Path,required=True)
     p.add_argument("--output-dir",type=Path,required=True)
     p.add_argument("--cases",nargs="+",default=["64:256","128:256","256:512"])
@@ -238,25 +240,30 @@ def main():
     if not torch.cuda.is_available() or torch.cuda.get_device_capability(0)!=(8,6):
         raise RuntimeError("SM86 CUDA required")
     a.output_dir.mkdir(parents=True)
-    q=dict(complete=False,scope=__doc__,runtime=runtime_probe(),model=str(a.model_path),
+    q=dict(complete=False,scope=scope,runtime=runtime_probe(),model=str(a.model_path),
            commit=subprocess.check_output(["git","rev-parse","HEAD"],cwd=ROOT,text=True).strip(),
            sources=a.sources,repeats=a.repeats,environment=settings,cases=[])
-    def persist(): save(a.output_dir/"head.json",q)
+    def persist(): save(a.output_dir/report_name,q)
     persist()
     model=load_profile_model(torch,load_model,a.model_path)
     preload_cuda_extensions()
     if not eligible_model(model,torch):
         raise RuntimeError("Expected unquantized FP16 Qwen2.5-0.5B")
+    runner=run_case
+    if prepare_runner is not None:
+        runner,metadata=prepare_runner(torch,model,a.model_path)
+        q["prepared"]=metadata;persist()
     tok=AutoTokenizer.from_pretrained(str(a.model_path),local_files_only=True)
+    q["panel_count"]=panel_count
     try:
         with torch.inference_mode():
             for b,c in cases:
                 rows=text_windows(tok,c+1,a.sources)
                 report=dict(batch=b,context=c,prompt_sha256=digest(rows),status="started")
                 q["cases"].append(report);persist()
-                panels=profile_panels(torch,model,rows,b,c,a.repeats,report)
+                panels=profile_panels(torch,model,rows,b,c,a.repeats,report,panel_count=panel_count)
                 persist()
-                run_case(torch,model,panels,a.repeats,report,persist)
+                runner(torch,model,panels,a.repeats,report,persist)
                 report["status"]="ok"
                 print("HEAD_CASE",b,c,json.dumps(dict(backbone_ms=report["backbone_and_select"]["median_ms"],
                     full_model_ms=report["full_model_greedy"]["median_ms"],

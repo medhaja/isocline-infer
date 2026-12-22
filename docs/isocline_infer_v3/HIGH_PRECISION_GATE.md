@@ -30,3 +30,21 @@ The cache uses two INT8 digits per compensated weight plus scales; no
 compressed two-byte storage advantage compared with FP16, and original
 FP16 is retained. GPU tests must validate graph replay and stale weight
 detection on the owner device. No release-profile changes.
+
+## Owner results (2026-12-22, 6acda56)
+
+17 tests passed. Average of two executor trials:
+
+| Rows/context | FP16 TPS | Fused FP16 | Compensated |
+|---|---:|---:|---:|
+| 128/256 | 9988 | 10321 | 10121 |
+| 256/256 | 12181 | 12749 | 12848 |
+| 256/512 | 10620 | 10928 | 11016 |
+
+All timing ratios were stable but none cleared >1.05x in both orders.
+Fused FP16 passed the strict diagnostic on C128/256 and C256/512;
+compensated passed C256/256 (still exploratory against gathered attention).
+Both delivered ~0.43–0.47% maximum logit relative RMSE; other cases
+had one distinct-source greedy flip. None passed both speed/quality.
+No dispatch promotion. Prioritize a new bottleneck instead of repeating
+similar MLP microbenchmarks.
