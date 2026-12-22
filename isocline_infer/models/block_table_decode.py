@@ -1,8 +1,11 @@
 """Conservative opt-in policy and trusted metadata for SM86 FP16 direct GQA."""
 from dataclasses import dataclass
+import os
 
 FLAG = "ISOCLINE_INFER_BLOCK_TABLE_GQA"
 GRAPH_FLAG = "ISOCLINE_INFER_BLOCK_TABLE_GQA_GRAPH"
+WIDE_FLAG = "ISOCLINE_INFER_EXPERIMENTAL_WIDE_BLOCK_GRAPH"
+WIDE_ROWS = (384, 512)
 
 
 @dataclass(frozen=True)
@@ -14,7 +17,12 @@ class BlockTableDecode:
 def supported_geometry(rows, width, block_size):
     # Restrict the initial serving integration to the measured high-batch
     # Qwen regime. Context widths grow by one at each decode step.
-    return rows in (64, 128, 256) and 2 <= width <= 512 and block_size == 16
+    if block_size != 16 or width < 2:
+        return False
+    if rows in (64, 128, 256):
+        return width <= 512
+    return (os.environ.get(WIDE_FLAG, "0") == "1" and rows in WIDE_ROWS
+            and width <= 256 and rows*width <= 131072)
 
 
 def block_graph_key(batch):
@@ -23,7 +31,7 @@ def block_graph_key(batch):
     if not isinstance(meta, BlockTableDecode):
         return None
     rows = batch.num_tokens
-    if len(batch.segments) != rows or rows not in (64,128,256):
+    if rows <= 0 or len(batch.segments) != rows:
         return None
     width = batch.segments[0].past_length + 1
     if (not supported_geometry(rows,width,16) or any(

@@ -29,3 +29,20 @@ for arbitrary inputs or cuBLAS implementations; subset FP16 can also
 produce different rounding. Zero observed mismatches is not a proof.
 No production dispatch or runtime flags change; no HTTP serving or
 competitor throughput claim. Await owner-device SM86 validation.
+
+## Owner results (2026-12-22, b060847)
+
+All 17 tests passed. Mean executor output TPS, two reversed orders:
+| Batch/context | Reference | Dynamic | Refined |
+|---|---:|---:|---:|
+| 64/256 | 7985.76 | 7802.63 | 8003.70 |
+| 128/256 | 9865.99 | 10704.03 | 10768.09 |
+| 256/256 | 12238.41 | 12719.62 | 12712.06 |
+| 256/512 | 10573.19 | 10827.81 | 10788.78 |
+
+All observed greedy trajectories matched. At C256/256, per order
+321 initial uncertain rows fell to 129; 3856 of 265888 refinement
+CTAs active. Only C128/256 passed both experimental repeat-speed and
+quality gates against FP16; refinement was only marginally faster than
+dynamic. Keep both opt-in. Pivot to wider batches and measure capacity
+and utilization before further head tuning.

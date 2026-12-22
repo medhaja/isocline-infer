@@ -47,7 +47,9 @@ def block_table_gqa(q,k,v,table,lengths,*,warps=4):
     if table.ndim!=2:
         raise ValueError("Expected a rectangular block table")
     b,nb=table.shape
-    if (not 1<=b<=256 or not 1<=nb<=32 or warps not in (4,8)
+    from isocline_infer.models.block_table_decode import supported_geometry
+    wide = b > 256 and supported_geometry(b,nb*16,16)
+    if (not (1<=b<=256 or wide) or not 1<=nb<=32 or warps not in (4,8)
             or q.shape!=(1,14,b,64) or k.ndim!=4 or k.shape[1:]!=(16,2,64)
             or k.shape!=v.shape or k.shape[0]<=0
             or not q.is_cuda or q.dtype!=torch.float16 or k.dtype!=q.dtype or v.dtype!=q.dtype
