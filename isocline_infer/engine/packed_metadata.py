@@ -88,10 +88,69 @@ def plan_compact(cache, items, *, allow_block_table=False):
     return tokens,positions,writes,list(range(n)),tables,blocks,width
 
 
+def plan_ragged_direct(cache,items):
+    """Trusted variable-length pure decode; pad block IDs with -1 only."""
+    from isocline_infer.models.block_table_decode import ragged_bucket
+    n=len(items)
+    if any(getattr(item,"is_decode",False) is not True
+           or len(item.token_ids)!=1 for item in items):
+        return None
+    lengths=[item.state.length+1 for item in items]
+    width=ragged_bucket(n,lengths,cache.block_size)
+    if width is None:
+        return None
+    nb=width//16
+    tokens,positions,writes,tables=[],[],[],[]
+    for item,length in zip(items,lengths):
+        state=item.state
+        cache.validate_state(state)
+        if state.block_size!=16 or length>state.allocated_slots:
+            raise ValueError("Invalid ragged slot mapping range")
+        blocks=(length+15)//16
+        table=state.block_table[:blocks]
+        if len(table)!=blocks:
+            raise ValueError("Incomplete ragged block table")
+        tokens.append(item.token_ids[0])
+        positions.append(length-1)
+        writes.append(state.physical_slot(length-1))
+        tables.extend(table)
+        tables.extend([-1]*(nb-blocks))
+    return tokens,positions,writes,list(range(n)),tables,nb,width,lengths
+
+
+def build_ragged_direct(cache,items,device):
+    import torch
+    from isocline_infer.engine.batch import BatchSegment,PackedBatch
+    from isocline_infer.models.block_table_decode import BlockTableDecode
+    plan=plan_ragged_direct(cache,items)
+    if plan is None:
+        return None
+    tokens,positions,writes,last,tables,nb,width,lengths=plan
+    n=len(items)
+    flat=torch.tensor(tokens+positions+writes+last+tables,device=device,dtype=torch.long)
+    table=flat[4*n:].view(n,nb)
+    # Only actual valid physical slots escape in segment views; sentinel
+    # padded slots exist solely in masked block-table metadata.
+    slots=(table[:,:,None]*16+torch.arange(16,device=device,dtype=torch.long)).view(n,width)
+    segments=[BatchSegment(item.state.request_id,i,i+1,lengths[i]-1,slots[i,:lengths[i]])
+              for i,item in enumerate(items)]
+    meta=BlockTableDecode(table,flat[n:2*n]+1,ragged=True)
+    batch=PackedBatch(flat[:n].unsqueeze(0),flat[n:2*n],flat[2*n:3*n],
+                      flat[3*n:4*n],segments,block_decode_metadata=meta)
+    return batch,flat.numel()
+
+
 def build_compact_batch(cache, items, device, *, allow_block_table=False):
     import torch
     from isocline_infer.engine.batch import BatchSegment,PackedBatch
     from isocline_infer.models.block_table_decode import BlockTableDecode, supported_geometry
+    if allow_block_table:
+        from isocline_infer.models.block_table_decode import RAGGED_FLAG
+        import os
+        if os.environ.get(RAGGED_FLAG,"0")=="1":
+            result=build_ragged_direct(cache,items,device)
+            if result is not None:
+                return result
     plan=plan_compact(cache,items,allow_block_table=allow_block_table)
     if plan is None:
         return None

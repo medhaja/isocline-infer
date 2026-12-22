@@ -6,12 +6,16 @@ FLAG = "ISOCLINE_INFER_BLOCK_TABLE_GQA"
 GRAPH_FLAG = "ISOCLINE_INFER_BLOCK_TABLE_GQA_GRAPH"
 WIDE_FLAG = "ISOCLINE_INFER_EXPERIMENTAL_WIDE_BLOCK_GRAPH"
 WIDE_ROWS = (384, 512)
+RAGGED_FLAG = "ISOCLINE_INFER_EXPERIMENTAL_RAGGED_BLOCK_GRAPH"
+RAGGED_ROWS = (16, 32, 64, 128, 256)
+RAGGED_BUCKETS = (64, 128, 256, 512)
 
 
 @dataclass(frozen=True)
 class BlockTableDecode:
     table: object
     lengths: object
+    ragged: bool = False
 
 
 def supported_geometry(rows, width, block_size):
@@ -25,6 +29,18 @@ def supported_geometry(rows, width, block_size):
             and width <= 256 and rows*width <= 131072)
 
 
+def ragged_bucket(rows,lengths,block_size):
+    """Opt-in, exact rows with padded context bucket and per-row masks."""
+    if (os.environ.get(RAGGED_FLAG,"0")!="1" or block_size!=16
+            or rows not in RAGGED_ROWS or len(lengths)!=rows
+            or not lengths or min(lengths)<2):
+        return None
+    width=next((w for w in RAGGED_BUCKETS if w>=max(lengths)),None)
+    if width is None or rows*width>131072 or rows*width>2*sum(lengths):
+        return None
+    return width
+
+
 def block_graph_key(batch):
     """Exact rows and block count; never graph-pad the logical histories."""
     meta = getattr(batch, "block_decode_metadata", None)
@@ -33,6 +49,15 @@ def block_graph_key(batch):
     rows = batch.num_tokens
     if rows <= 0 or len(batch.segments) != rows:
         return None
+    if meta.ragged:
+        lengths=[s.past_length+1 for s in batch.segments]
+        width=ragged_bucket(rows,lengths,16)
+        if (width is None or any(s.start!=i or s.query_length!=1
+                or s.read_slots.numel()!=lengths[i] for i,s in enumerate(batch.segments))
+                or tuple(meta.table.shape)!=(rows,width//16)
+                or tuple(meta.lengths.shape)!=(rows,)):
+            return None
+        return rows,width
     width = batch.segments[0].past_length + 1
     if (not supported_geometry(rows,width,16) or any(
             s.start != i or s.query_length != 1 or s.past_length+1 != width

@@ -378,7 +378,7 @@ class BatchedDecodeGraphs:
                              batch.write_slots.clone(), batch.last_indices.clone(), [])
         src = batch.block_decode_metadata
         return GraphEntry(static, None, None,
-                          block_metadata=BlockTableDecode(src.table.clone(),src.lengths.clone()))
+                          block_metadata=BlockTableDecode(src.table.clone(),src.lengths.clone(),ragged=src.ragged))
 
     def _forward(self, entry):
         block = getattr(entry, "block_metadata", None)

@@ -37,3 +37,18 @@ signed integer MMA PTX, CUDA graph refresh. Host tests cover candidate
 names and joint ranking. Only local kernel trials, not end-to-end
 TPS or deployment proof. Full-model strict parity and downstream
 serving experiments are required before dispatch changes.
+
+## Owner results (2026-12-23, de74207)
+
+All 18 tests passed; 360 candidate stage/sweep/layer trials executed
+across three cases (10 candidates x 2 stages x 2 sweeps x 3 layers x
+3 cases, including controls; all successful). No candidate
+passed joint local gates. C128/256 gate group128 plain was 2.17–2.28x
+with maximum local downstream relative RMSE 1.226%; group64 activation
+compensation was 1.528–1.570x with 0.720% RMSE. Group32 plain yielded
+0.910% RMSE at ~1.4x. Down group256 plain was 2.028–2.056x versus FP16
+but had 2.000% max downstream relative RMSE. All failed the strict
+0.25% error threshold. C256 gate reference brackets were unstable:
+four of six stable at context256, three of six at context512.
+Do not integrate these quantized paths. Focus next on real-serving
+eligibility: ragged direct block-table graphs rather than uniform only.
