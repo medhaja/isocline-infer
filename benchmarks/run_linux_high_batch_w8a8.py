@@ -35,8 +35,10 @@ def check_counts(counts,profile,captures,layers=24):
                      expected if profile=="both" else 0] for _ in range(layers)]
 
 
-def timing_gate(sweeps,profile):
-    if len(sweeps)!=2 or any(set(r)!=set(PROFILES) for r in sweeps):
+def timing_gate(sweeps,profile,*,profiles=PROFILES):
+    if not profiles or profiles[0]!="reference" or len(set(profiles))!=len(profiles) or profile not in profiles[1:]:
+        raise ValueError("Invalid comparison profiles")
+    if len(sweeps)!=2 or any(set(r)!=set(profiles) for r in sweeps):
         return dict(speed_qualified=False)
     if any(a.get("status")!="ok" for r in sweeps for a in r.values()):
         return dict(speed_qualified=False)
@@ -101,8 +103,8 @@ class PreparedMLP:
 
 
 @contextmanager
-def override(prepared,profile,rows,counts):
-    if profile not in PROFILES or rows not in ROWS or len(counts)!=len(prepared):
+def override(prepared,profile,rows,counts,*,profiles=PROFILES):
+    if profile not in profiles or rows not in ROWS or len(counts)!=len(prepared):
         raise ValueError("Invalid high-batch experiment")
     with ExitStack() as stack:
         if profile!="reference":
@@ -113,26 +115,28 @@ def override(prepared,profile,rows,counts):
         yield
 
 
-def arm(torch,model,prepared,rows,b,c,warmup,steps,profile,*,diagnostic=False,observe=None):
+def arm(torch,model,prepared,rows,b,c,warmup,steps,profile,*,diagnostic=False,observe=None,
+        profiles=PROFILES,count_validator=check_counts):
     counts=[[0,0] for _ in prepared]
     result,probe=run_arm(torch,model,rows,b,c,warmup,steps,True,graph=True,
                          diagnostic=diagnostic,observe=observe,
-                         mlp_override=override(prepared,profile,b,counts))
-    if result["status"]=="ok" and not check_counts(counts,profile,1 if diagnostic else 2):
+                         mlp_override=override(prepared,profile,b,counts,profiles=profiles))
+    if result["status"]=="ok" and not count_validator(counts,profile,1 if diagnostic else 2):
         raise RuntimeError(f"Unexpected per-layer graph capture counts: {counts}")
     result["mlp_calls"]=counts
     return result,probe
 
 
-def run_case(torch,model,prepared,tok,b,c,a,case,persist):
-    rows=text_windows(tok,c+1,a.sources)
+def run_case(torch,model,prepared,tok,b,c,a,case,persist,*,profiles=PROFILES,
+             arm_runner=arm,rows_builder=text_windows):
+    rows=rows_builder(tok,c+1,a.sources)
     case.update(prompt_sha256=digest(rows),timings=[],qualification={},diagnostics={})
-    for order in (PROFILES,tuple(reversed(PROFILES))):
+    for order in (profiles,tuple(reversed(profiles))):
         sweep=dict(order=list(order),arms={})
         case["timings"].append(sweep);persist()
         probes={}
         for profile in order:
-            result,probe=arm(torch,model,prepared,rows,b,c,a.warmup,a.steps,profile)
+            result,probe=arm_runner(torch,model,prepared,rows,b,c,a.warmup,a.steps,profile)
             sweep["arms"][profile]=result
             persist()
             if result["status"]!="ok":
@@ -140,7 +144,7 @@ def run_case(torch,model,prepared,tok,b,c,a,case,persist):
             probes[profile]=probe
             print("HIGH_BATCH_TIMING",b,c,profile,result["executor_output_tps"],flush=True)
         labels=torch.tensor([rows[i%len(rows)][c-a.warmup-a.steps] for i in range(b)],dtype=torch.long)
-        for profile in PROFILES[1:]:
+        for profile in profiles[1:]:
             ref,cand=sweep["arms"]["reference"],sweep["arms"][profile]
             result=dict(probe=summarize([logit_metrics(torch,probes["reference"],probes[profile],labels)]),
                         greedy_mismatches=sum(x!=y for s,t in zip(ref["greedy"],cand["greedy"])
@@ -148,8 +152,8 @@ def run_case(torch,model,prepared,tok,b,c,a,case,persist):
             cand["vs_reference"]=result
         del probes
         persist()
-    for profile in PROFILES[1:]:
-        case["qualification"][profile]=timing_gate([r["arms"] for r in case["timings"]],profile)
+    for profile in profiles[1:]:
+        case["qualification"][profile]=timing_gate([r["arms"] for r in case["timings"]],profile,profiles=profiles)
     persist()
     # Separately capture ALL logit steps; store only one row per distinct
     # source, but compare margin and actual-label NLL across all physical rows.
@@ -158,7 +162,7 @@ def run_case(torch,model,prepared,tok,b,c,a,case,persist):
         if step!=len(ref_logits):
             raise RuntimeError("Reference observation order mismatch")
         ref_logits.append((logits[:a.sources].detach().cpu(),list(labels[:a.sources])))
-    reference,probe=arm(torch,model,prepared,rows,b,c,a.warmup,a.steps,"reference",
+    reference,probe=arm_runner(torch,model,prepared,rows,b,c,a.warmup,a.steps,"reference",
                        diagnostic=True,observe=ref_observe)
     del probe
     case["diagnostics"]["reference"]=reference
@@ -168,7 +172,7 @@ def run_case(torch,model,prepared,tok,b,c,a,case,persist):
     expected=a.warmup+a.steps+1
     if len(ref_logits)!=expected:
         raise RuntimeError("Incomplete reference observation")
-    for profile in PROFILES[1:]:
+    for profile in profiles[1:]:
         full=[]
         def observe(step,logits,labels):
             if step!=len(full) or list(labels[:a.sources])!=ref_logits[step][1]:
@@ -176,7 +180,7 @@ def run_case(torch,model,prepared,tok,b,c,a,case,persist):
             full.append(logit_metrics(torch,ref_logits[step][0],
                         logits[:a.sources].detach().cpu(),
                         torch.tensor(labels[:a.sources],dtype=torch.long)))
-        result,probe=arm(torch,model,prepared,rows,b,c,a.warmup,a.steps,profile,
+        result,probe=arm_runner(torch,model,prepared,rows,b,c,a.warmup,a.steps,profile,
                          diagnostic=True,observe=observe)
         del probe
         case["diagnostics"][profile]=result
@@ -200,8 +204,15 @@ def run_case(torch,model,prepared,tok,b,c,a,case,persist):
     gc.collect();torch.cuda.empty_cache()
 
 
-def main():
-    p=argparse.ArgumentParser(description=__doc__)
+def prepare_caches(torch,model,scales):
+    with torch.no_grad():
+        return [PreparedMLP(torch,l.mlp,scales[f"{i}.gate_up"],scales[f"{i}.down"])
+                for i,l in enumerate(model.model.layers)]
+
+
+def main(*,scope=__doc__,profiles=PROFILES,prepare=prepare_caches,arm_runner=arm,
+         rows_builder=text_windows,report_name="high_batch.json"):
+    p=argparse.ArgumentParser(description=scope)
     p.add_argument("--model-path",type=Path,required=True)
     p.add_argument("--output-dir",type=Path,required=True)
     p.add_argument("--cases",nargs="+",default=["128:256","256:256","256:512"])
@@ -244,10 +255,10 @@ def main():
     if not torch.cuda.is_available() or torch.cuda.get_device_capability(0)!=(8,6):
         raise RuntimeError("SM86 CUDA required")
     a.output_dir.mkdir(parents=True)
-    q=dict(complete=False,scope=__doc__,runtime=runtime_probe(),model=str(a.model_path),
+    q=dict(complete=False,scope=scope,runtime=runtime_probe(),model=str(a.model_path),profiles=list(profiles),
            commit=subprocess.check_output(["git","rev-parse","HEAD"],cwd=ROOT,text=True).strip(),
            sources=a.sources,warmup=a.warmup,steps=a.steps,environment=settings,cases=[])
-    def persist():save(a.output_dir/"high_batch.json",q)
+    def persist():save(a.output_dir/report_name,q)
     persist()
     model=load_profile_model(torch,load_model,a.model_path)
     preload_cuda_extensions()
@@ -255,9 +266,7 @@ def main():
         raise RuntimeError("Expected ordinary FP16 SM86 model")
     scales,calibration=calibrate(model,a.model_path,"smooth_mlp")
     q["calibration"]=calibration
-    with torch.no_grad():
-        prepared=[PreparedMLP(torch,l.mlp,scales[f"{i}.gate_up"],scales[f"{i}.down"])
-                  for i,l in enumerate(model.model.layers)]
+    prepared=prepare(torch,model,scales)
     q["additional_quantized_bytes"]=sum(p.bytes for p in prepared)
     if not eligible_model(model,torch):
         raise RuntimeError("Cache must not change model eligibility")
@@ -268,7 +277,8 @@ def main():
             for b,c in cases:
                 case=dict(batch=b,context=c)
                 q["cases"].append(case);persist()
-                run_case(torch,model,prepared,tok,b,c,a,case,persist)
+                run_case(torch,model,prepared,tok,b,c,a,case,persist,profiles=profiles,
+                         arm_runner=arm_runner,rows_builder=rows_builder)
             q["complete"]=True
     finally:
         persist()
