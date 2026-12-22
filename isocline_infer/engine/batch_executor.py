@@ -59,7 +59,8 @@ class BatchedModelExecutor(PrefixModelExecutor):
             and os.environ.get(COMPACT_FLAG,"0")=="1")
         from isocline_infer.models.block_table_decode import FLAG as BLOCK_FLAG, eligible_model
         from isocline_infer.models.attention_precision import fp32_attention_enabled
-        self.block_table_decode = (self.compact_decode_metadata and self.decode_graphs is None
+        self.block_table_decode = (self.compact_decode_metadata
+            and (self.decode_graphs is None or self.decode_graphs.block_table_graph)
             and self.cold_prefill_graphs is None and os.environ.get(BLOCK_FLAG,"0")=="1"
             and os.environ.get("ISOCLINE_INFER_VECTORIZED_DECODE","0")=="1"
             and not fp32_attention_enabled() and self.cache.block_size==16

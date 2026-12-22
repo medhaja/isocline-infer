@@ -5,6 +5,8 @@ logit probe and greedy token parity on all warmup/measured steps. Timings includ
 allocation, metadata, model forward, argmax, synchronization and commit, not
 prefill, HTTP, scheduling or transfer of output token IDs to host.
 The gathered control uses compact metadata and bounded chunking when needed.
+Graph mode compares the identical direct eager kernel to direct graph replay.
+Margin mode is untimed and compares all teacher steps, including warmups. 
 """
 import argparse
 import gc
@@ -20,7 +22,7 @@ from benchmarks.benchmark_cross_engine import digest, save
 from benchmarks.run_linux_fp16_comparison import ROOT, configure_linux_threading
 from benchmarks.run_linux_attention_quality import text_windows, seed_histories, logit_metrics, summarize
 from benchmarks.run_linux_scaling_preflight import pool_blocks, budget
-from isocline_infer.models.block_table_decode import FLAG
+from isocline_infer.models.block_table_decode import FLAG, GRAPH_FLAG
 
 CASES = ((64,256),(128,256),(256,256),(128,512),(256,512))
 
@@ -32,17 +34,57 @@ def parse_cases(values):
     return cases
 
 
-def qualify(sweeps):
+def qualify(sweeps, *, exact=False):
     if len(sweeps) != 2 or any(r.get("status") != "ok" for r in sweeps):
         return dict(correctness_qualified=False,speed_qualified=False)
-    quality = all(r["quality"]["diagnostic_gate"] and r["greedy_mismatches"]==0 for r in sweeps)
+    quality = all(r["quality"]["diagnostic_gate"] and r["greedy_mismatches"]==0
+                  and (not exact or r["quality"]["bitwise_exact"]) for r in sweeps)
     speeds = [r["speedup"] for r in sweeps]
     stable = all(math.isfinite(x) and x>0 for x in speeds) and max(speeds)/min(speeds)<=1.15
     return dict(correctness_qualified=quality, speed_qualified=quality and stable and min(speeds)>1.05,
                 stable_speedup=stable,min_speedup=min(speeds),max_speedup=max(speeds))
 
 
-def run_arm(torch, model, rows, b, c, warmup, steps, direct):
+def step_diagnostic(torch, logits, labels):
+    """Full logits remain on GPU; record argmax, top-two margin, actual NLL."""
+    data=[]
+    for i in range(0,logits.shape[0],8):
+        x=logits[i:i+8].float()
+        if not bool(torch.isfinite(x).all()):
+            raise RuntimeError("Nonfinite diagnostic logits")
+        top=x.topk(2,dim=-1).values
+        pred=x.argmax(dim=-1)
+        target=torch.tensor(labels[i:i+8],device=x.device,dtype=torch.long)
+        nll=torch.nn.functional.cross_entropy(x,target,reduction="none")
+        data.extend(dict(token=int(t),margin=float(m),nll=float(n))
+                    for t,m,n in zip(pred.tolist(),(top[:,0]-top[:,1]).tolist(),nll.tolist()))
+    return data
+
+
+def compare_margins(reference, candidate, sources):
+    if not reference or len(reference)!=len(candidate) or sources<=0:
+        raise ValueError("Invalid diagnostic trajectory")
+    mismatches=[]
+    r_nll,c_nll,count=0.,0.,0
+    for step,(a,b) in enumerate(zip(reference,candidate)):
+        if len(a)!=len(b) or len(a)<sources:
+            raise ValueError("Invalid diagnostic rows")
+        for i,(r,c) in enumerate(zip(a,b)):
+            count+=1
+            r_nll+=r["nll"];c_nll+=c["nll"]
+            if r["token"]!=c["token"]:
+                mismatches.append(dict(step=step,row=i,source=i%sources,
+                    reference_token=r["token"],candidate_token=c["token"],
+                    reference_margin=r["margin"],candidate_margin=c["margin"]))
+    return dict(rows=count,mismatches=len(mismatches),
+        distinct_source_steps=len({(m["step"],m["source"]) for m in mismatches}),
+        max_reference_margin_on_mismatch=max((m["reference_margin"] for m in mismatches),default=None),
+        max_candidate_margin_on_mismatch=max((m["candidate_margin"] for m in mismatches),default=None),
+        reference_nll=r_nll/count,candidate_nll=c_nll/count,nll_delta=(c_nll-r_nll)/count,
+        details=mismatches)
+
+
+def run_arm(torch, model, rows, b, c, warmup, steps, direct, *, graph=False, diagnostic=False):
     from isocline_infer.engine.batch import BatchItem
     from isocline_infer.engine.batch_executor import BatchedModelExecutor
     from isocline_infer.models import w8a8_model, chunked_decode
@@ -50,9 +92,19 @@ def run_arm(torch, model, rows, b, c, warmup, steps, direct):
     from benchmarks.run_gpu_roofline import gpu_snapshot
 
     os.environ[FLAG]="1" if direct else "0"
+    os.environ[GRAPH_FLAG]="1" if graph else "0"
+    os.environ["ISOCLINE_INFER_BATCHED_GRAPH"]="1" if graph else "0"
+    os.environ["ISOCLINE_INFER_HIGH_CONCURRENCY_GRAPH"]="1" if graph else "0"
     torch.cuda.empty_cache()
     free,_=torch.cuda.mem_get_info()
-    report=dict(direct=direct,memory_budget=budget(b,c,free,graph=False),gpu_before=gpu_snapshot())
+    report=dict(direct=direct,graph=graph,diagnostic=diagnostic,
+                memory_budget=budget(b,c,free,graph=False),gpu_before=gpu_snapshot())
+    # No scratch allocation for exact-size direct graphs; reserve additional
+    # headroom for the two independent full-logit and greedy capture pools.
+    if graph:
+        mem=report["memory_budget"]
+        mem["headroom_mib"]+=512
+        mem["admitted"]=mem["estimated_pool_peak_mib"]+mem["headroom_mib"]<=mem["free_before_mib"]
     if not report["memory_budget"]["admitted"]:
         report["status"]="skipped_memory_budget"
         return report,None
@@ -64,11 +116,16 @@ def run_arm(torch, model, rows, b, c, warmup, steps, direct):
         w8a8_model.reset_stats()
         chunked_decode.reset_stats()
         ex=BatchedModelExecutor(model,num_blocks=pool_blocks(b,c),block_size=16)
-        if ex.block_table_decode!=direct:
+        if ex.block_table_decode!=direct or bool(ex.decode_graphs)!=graph:
+            raise RuntimeError("Unexpected block-table integration eligibility")
+        if graph and not ex.decode_graphs.block_table_graph:
             raise RuntimeError("Unexpected block-table integration eligibility")
         states=seed_histories(torch,ex,rows,b,history)
         if ex.block_table_builds:
             raise RuntimeError("Direct decode activated during prefill")
+
+        def labels(logical):
+            return [rows[i%len(rows)][logical+1] for i in range(b)]
 
         def items(logical):
             return [BatchItem(s,[rows[i%len(rows)][logical]],is_decode=True)
@@ -78,14 +135,18 @@ def run_arm(torch, model, rows, b, c, warmup, steps, direct):
         if logits.shape!=(b,model.config.vocab_size) or not bool(torch.isfinite(logits).all()):
             raise RuntimeError("Invalid full-vocabulary logits")
         probe=logits.detach().cpu()
+        diagnostic_rows=[step_diagnostic(torch,logits,labels(history))] if diagnostic else []
         del logits
         times,greedy=[],[]
         for step in range(warmup+steps):
             inputs=items(history+step+1)
             torch.cuda.synchronize()
             start=time.perf_counter()
-            out=ex.execute_batch(inputs,greedy=True)
+            out=ex.execute_batch(inputs,greedy=not diagnostic)
             elapsed=time.perf_counter()-start
+            if diagnostic:
+                diagnostic_rows.append(step_diagnostic(torch,out,labels(history+step+1)))
+                out=out.argmax(dim=-1)
             if out.shape!=(b,) or elapsed<=0 or not math.isfinite(elapsed):
                 raise RuntimeError("Invalid executor sample")
             greedy.append(out.detach().cpu().tolist())
@@ -98,12 +159,23 @@ def run_arm(torch, model, rows, b, c, warmup, steps, direct):
             raise RuntimeError("Unexpected direct or W8A8 activation count")
         # Every eligible direct build corresponds to one forward of all layers.
         stats=ex.memory_stats()["packed_batch_metadata"]
-        report.update(status="ok",history_start=history,median_ms=statistics.median(times),
-                      samples_ms=times,executor_output_tps=b*steps*1000/sum(times),
+        graph_stats=ex.decode_graphs.stats() if graph else None
+        if graph and (graph_stats["block_table_graph_replays"]!=expected
+                or graph_stats["greedy_replays"]!=warmup+steps
+                or graph_stats["captures"]!=2
+                or graph_stats["block_table_graph_updates"]!=expected-2
+                or any(not key.endswith(":block") for key in graph_stats["keys"])):
+            raise RuntimeError("Unexpected direct graph capture/replay counts")
+        report.update(status="ok",history_start=history,graph_stats=graph_stats,
+                      median_ms=None if diagnostic else statistics.median(times),
+                      samples_ms=None if diagnostic else times,
+                      executor_output_tps=None if diagnostic else b*steps*1000/sum(times),
                       greedy=greedy,packed_metadata=stats,block_table_builds=ex.block_table_builds,
                       peak_allocated_mib=torch.cuda.max_memory_allocated()/2**20,
                       peak_reserved_mib=torch.cuda.max_memory_reserved()/2**20,
                       gpu_after=gpu_snapshot())
+        if diagnostic:
+            report["diagnostic_rows"]=diagnostic_rows
         return report,probe
     finally:
         if ex is not None:
@@ -118,6 +190,7 @@ def main():
     p.add_argument("--model-path",type=Path,required=True)
     p.add_argument("--output-dir",type=Path,required=True)
     p.add_argument("--cases",nargs="+",default=[f"{b}:{c}" for b,c in CASES])
+    p.add_argument("--mode",choices=("executor","graph","margin"),default="executor")
     p.add_argument("--sources",type=int,default=12)
     p.add_argument("--warmup",type=int,default=2)
     p.add_argument("--steps",type=int,default=8)
@@ -125,6 +198,8 @@ def main():
     cases=parse_cases(a.cases)
     if a.output_dir.exists() or not 1<=a.sources<=12 or not 2<=a.warmup<=8 or not 4<=a.steps<=24:
         p.error("Fresh output; sources 1..12, warmup 2..8, steps 4..24 required")
+    if a.mode=="graph" and a.warmup+a.steps+1>16:
+        p.error("Graph ablation requires all decode steps to stay within one block-count key")
     configure_linux_threading()
     from run_isocline_infer_v2 import plan,clean_environment
     from benchmarks.run_linux_tuned_w8a8 import overrides
@@ -140,7 +215,9 @@ def main():
                     ISOCLINE_INFER_W8A8_MODE="off",ISOCLINE_INFER_W8A8_GRAPH_PLAN="",
                     ISOCLINE_INFER_EXPERIMENTAL_DECODE="off",ISOCLINE_INFER_ATTENTION_PRECISION="legacy",
                     ISOCLINE_INFER_PACKED_QKV="0",ISOCLINE_INFER_PROFILE="0")
-    settings[FLAG]="0"
+    settings["ISOCLINE_INFER_REUSE_GRAPH_METADATA"]="1"
+    settings["ISOCLINE_INFER_MAX_DECODE_GRAPHS"]="4"
+    settings[FLAG]="0"; settings[GRAPH_FLAG]="0"
     env=clean_environment(os.environ,settings)
     os.environ.clear(); os.environ.update(env)
     import torch
@@ -156,6 +233,7 @@ def main():
     a.output_dir.mkdir(parents=True)
     q=dict(complete=False,scope=__doc__,runtime=runtime_probe(),environment=settings,
            commit=subprocess.check_output(["git","rev-parse","HEAD"],cwd=ROOT,text=True).strip(),
+           model=str(a.model_path),mode=a.mode,
            sources=a.sources,warmup=a.warmup,steps=a.steps,cases=[])
     def persist(): save(a.output_dir/"ablation.json",q)
     persist()
@@ -170,13 +248,17 @@ def main():
                 rows=text_windows(tok,c+1,a.sources)
                 row=dict(batch=b,context=c,prompt_sha256=digest(rows),sweeps=[])
                 q["cases"].append(row);persist()
-                for order in ((False,True),(True,False)):
+                orders=((False,True),) if a.mode=="margin" else ((False,True),(True,False))
+                for order in orders:
                     sweep=dict(order=list(order),status="started",arms={})
                     row["sweeps"].append(sweep);persist()
                     probes={}
-                    for direct in order:
-                        name="direct" if direct else "reference"
-                        arm,probe=run_arm(torch,model,rows,b,c,a.warmup,a.steps,direct)
+                    for candidate in order:
+                        name="direct" if candidate else "reference"
+                        direct=(candidate or a.mode=="graph")
+                        arm,probe=run_arm(torch,model,rows,b,c,a.warmup,a.steps,direct,
+                                          graph=a.mode=="graph" and candidate,
+                                          diagnostic=a.mode=="margin")
                         sweep["arms"][name]=arm
                         probes[name]=probe
                         persist()
@@ -192,14 +274,23 @@ def main():
                     metrics=summarize([logit_metrics(torch,probes["reference"],probes["direct"],labels)])
                     mismatches=sum(x!=y for sa,sb in zip(ref["greedy"],cand["greedy"])
                                    for x,y in zip(sa,sb))
-                    sweep.update(status="ok",quality=metrics,greedy_mismatches=mismatches,
-                                 speedup=cand["executor_output_tps"]/ref["executor_output_tps"])
+                    sweep.update(status="ok",quality=metrics,greedy_mismatches=mismatches)
+                    if a.mode=="margin":
+                        sweep["margin_diagnostic"]=compare_margins(ref["diagnostic_rows"],
+                                                cand["diagnostic_rows"],a.sources)
+                        summary={k:v for k,v in sweep["margin_diagnostic"].items() if k!="details"}
+                        print("MARGIN",b,c,json.dumps(summary),flush=True)
+                    else:
+                        sweep["speedup"]=cand["executor_output_tps"]/ref["executor_output_tps"]
+                        print("DIRECT_BLOCK",a.mode,b,c,dict(reference_tps=ref["executor_output_tps"],
+                              candidate_tps=cand["executor_output_tps"],speedup=sweep["speedup"],
+                              quality_pass=metrics["diagnostic_gate"],bitwise=metrics["bitwise_exact"],
+                              greedy_mismatches=mismatches),flush=True)
                     del probes
-                    print("DIRECT_BLOCK",b,c,dict(reference_tps=ref["executor_output_tps"],
-                          candidate_tps=cand["executor_output_tps"],speedup=sweep["speedup"],
-                          quality_pass=metrics["diagnostic_gate"],greedy_mismatches=mismatches),flush=True)
                     persist()
-                row.update(qualify(row["sweeps"]));persist()
+                if a.mode!="margin":
+                    row.update(qualify(row["sweeps"],exact=a.mode=="graph"))
+                persist()
                 print("CASE",b,c,json.dumps({k:v for k,v in row.items() if k!="sweeps"}),flush=True)
             q["complete"]=True
     finally:

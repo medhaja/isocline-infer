@@ -2,6 +2,7 @@
 from dataclasses import dataclass
 
 FLAG = "ISOCLINE_INFER_BLOCK_TABLE_GQA"
+GRAPH_FLAG = "ISOCLINE_INFER_BLOCK_TABLE_GQA_GRAPH"
 
 
 @dataclass(frozen=True)
@@ -14,6 +15,25 @@ def supported_geometry(rows, width, block_size):
     # Restrict the initial serving integration to the measured high-batch
     # Qwen regime. Context widths grow by one at each decode step.
     return rows in (64, 128, 256) and 2 <= width <= 512 and block_size == 16
+
+
+def block_graph_key(batch):
+    """Exact rows and block count; never graph-pad the logical histories."""
+    meta = getattr(batch, "block_decode_metadata", None)
+    if not isinstance(meta, BlockTableDecode):
+        return None
+    rows = batch.num_tokens
+    if len(batch.segments) != rows or rows not in (64,128,256):
+        return None
+    width = batch.segments[0].past_length + 1
+    if (not supported_geometry(rows,width,16) or any(
+            s.start != i or s.query_length != 1 or s.past_length+1 != width
+            or s.read_slots.numel() != width for i,s in enumerate(batch.segments))):
+        return None
+    blocks = (width+15)//16
+    if tuple(meta.table.shape) != (rows,blocks) or tuple(meta.lengths.shape) != (rows,):
+        return None
+    return rows, blocks*16
 
 
 def eligible_model(model, torch):

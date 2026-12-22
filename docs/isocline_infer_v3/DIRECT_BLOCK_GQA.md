@@ -34,3 +34,50 @@ generation); prefill and CPU output transfer are excluded.
 
 Pending owner GPU qualification; no release profile change. Follow with
 direct block-table graph capture and then re-evaluate W8A8 quality separately.
+
+## Owner executor results (2026-12-22)
+
+Commit `5a2501b`, 12 independent real text prefixes replicated to distinct
+physical histories, 2 warmups and 8 timed fixed-teacher steps, both AB and BA.
+All 27 integration/regression tests passed. These are aggregate executor
+decode TPS, not HTTP or a matched competitor baseline.
+
+| Rows/context | Gathered TPS range | Direct TPS range | Speedup range | Full greedy parity |
+|---|---:|---:|---:|---|
+| 64/256 | 3176–3176 | 3773–3873 | 1.19–1.22x | fail (5/640 per order) |
+| 128/256 | 4664–4687 | 6489–7101 | 1.39–1.52x | pass |
+| 256/256 | 5070–5105 | 11631–11879 | 2.28–2.34x | fail (21/2560) |
+| 128/512 | 2937–2945 | 7207–7270 | 2.45–2.47x | fail (10/1280) |
+| 256/512 | 2820–2826 | 10254–10311 | 3.64–3.65x | pass |
+
+All first-step logits passed the numerical probe, but that is insufficient
+to certify the following steps. In particular the C256/256 maximum is not
+quality-qualified. Do not globally enable the direct path on this evidence.
+
+## Experimental exact-size direct graphs
+
+With both direct flags enabled (`ISOCLINE_INFER_BLOCK_TABLE_GQA=1` and
+`ISOCLINE_INFER_BLOCK_TABLE_GQA_GRAPH=1`), graph metadata reuse and
+high-concurrency graphs enabled, padded graphs and fused dense graph
+metadata disabled, the trusted direct batch can capture the same attention
+kernel with an exact row count and exact block count. This permits C256/512
+without lifting the dense-gather cap. Captures own static copies of inputs,
+positions, writes, output indices, physical block tables, and lengths.
+Replays refresh only these tensors; no dummy rows or scratch cache. A graph
+registry miss returns to direct eager, not gathered attention. Regular
+graphs and default dispatch are unchanged; this remains FP16 only.
+
+Run `run_linux_direct_block_ablation --mode graph` to compare direct eager
+vs direct graph AB/BA, with two warmups and eight timed steps. A graph must
+replay every expected decode, capture exactly one full-logit and one
+greedy graph, and achieve bitwise equality of the full-logit probe and
+zero greedy mismatches. Speed and graph memory/capture costs are reported
+separately. A graph parity pass does **not** qualify direct attention
+against the original FP16 gathered path.
+
+Run `--mode margin --cases 64:256 256:256 128:512` to inspect all eleven
+teacher-forced full-logit steps on independently updated real histories.
+Record actual-label NLL, reference and candidate top-two margins at flips,
+and distinct source/step pairs (replicated rows are not independent evidence).
+No throughput claim, and no relaxation of the existing parity gate.
+Graph integration and this diagnostic still require owner GPU validation.
