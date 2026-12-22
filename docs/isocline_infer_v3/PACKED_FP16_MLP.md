@@ -36,3 +36,21 @@ Run `benchmarks.run_linux_direct_block_ablation --mode packed_mlp`:
 GPU tests cover exact native activation vs the original, weight aliases and
 checkpoint keys, integer-exact projection, graph input refresh and stale
 alias fallback. Pending owner CUDA qualification. No release profile change.
+
+## Owner results (2026-12-22)
+
+21 tests passed, CUDA extension compiled. Two executor trials per shape,
+rounded TPS (reference versus packed):
+
+| Batch/context | Reference trials | Packed trials | Both bitwise exact |
+|---|---:|---:|---|
+| 64/256 | 8113, 8124 | 7996, 8004 | No |
+| 128/256 | 9998, 10012 | 10236, 10190 | Yes |
+| 256/256 | 12499, 12265 | 12501, 12512 | Yes |
+| 128/512 | 8812, 8774 | 8882, 8852 | Yes |
+| 256/512 | 10645, 10482 | 10782, 10627 | Yes |
+
+Zero greedy mismatches against the direct reference in this experiment.
+No shape passed the repeated 1.05x performance gate. Experimental peak
+12511.86 aggregate executor TPS is not HTTP throughput and does not
+mean a win against vLLM or SGLang. Keep dispatch opt-in.

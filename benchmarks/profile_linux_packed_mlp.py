@@ -23,7 +23,7 @@ def errors(torch,ref,candidate):
                 relative_rmse=float(diff.square().mean().sqrt()/ref.float().square().mean().sqrt().clamp_min(1e-8)))
 
 
-def capture_panel(torch,model,rows,b,c):
+def capture_panel(torch,model,rows,b,c,*,offset=8):
     from isocline_infer.engine.batch import BatchItem
     from isocline_infer.engine.batch_executor import BatchedModelExecutor
     from isocline_infer.models.block_table_decode import FLAG,GRAPH_FLAG
@@ -41,7 +41,7 @@ def capture_panel(torch,model,rows,b,c):
         ex=BatchedModelExecutor(model,num_blocks=pool_blocks(b,c),block_size=16)
         if not ex.block_table_decode or ex.decode_graphs is not None:
             raise RuntimeError("Expected direct eager activation capture")
-        history=c-8
+        history=c-offset
         states=seed_histories(torch,ex,rows,b,history)
         def hook(index,args):
             if index in panels:
