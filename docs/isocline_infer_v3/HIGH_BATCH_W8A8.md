@@ -32,3 +32,22 @@ Cases that cannot fit will be recorded as skipped, not extrapolated.
 No GPU validation yet; run focused tests and benchmark on the owner
 machine. C256/256 is exploratory even if this local comparison passes:
 the original direct attention comparison did not qualify that case.
+
+## Owner results (2026-12-22, cb3944f)
+
+17 tests passed, all six timings achieved stable >1.05x speedup; no
+profile passed strict quality. Average of two independent trials:
+
+| Rows/context | FP16 TPS | Gate TPS | Both TPS |
+|---|---:|---:|---:|
+| 128/256 | 9920 | 12353 | 13176 |
+| 256/256 | 12388 | 15706 | 16460 |
+| 256/512 | 10557 | 13081 | 13562 |
+
+Peak 16692.09 aggregate executor TPS, 1.349x paired reference at
+C256/256. Not HTTP throughput or cross-engine evidence. Quantization
+cache: 300.75 MiB additional. Distinct-source maximum logit relative
+RMSE: gate 5.12%, 3.99%, 4.95%; both 11.35%, 11.16%, 11.33%.
+Distinct-source top-1 discrepancies out of 132: gate 0, 2, 2; both
+3, 3, 5. Do not qualify any shape. C256/256 also remains exploratory
+against the original gathered FP16 control.

@@ -72,7 +72,7 @@ def rank_stage(layers,stage):
     return ranked
 
 
-def benchmark_stage(torch,mlp,stage,panels,refs,mlp_refs,candidates,repeats,persist,report):
+def benchmark_stage(torch,mlp,stage,panels,refs,mlp_refs,candidates,repeats,persist,report,*,prime=False):
     if len(panels)!=2:
         raise ValueError("Expected two real activation panels")
     def reference(x):
@@ -80,6 +80,20 @@ def benchmark_stage(torch,mlp,stage,panels,refs,mlp_refs,candidates,repeats,pers
             from isocline_infer.models.swiglu_activation import swiglu_activation
             return swiglu_activation(mlp.gate_proj(x),mlp.up_proj(x))
         return mlp.down_proj(x)
+    if prime:
+        # Compile candidates before the first reference bracket, then heat
+        # the reference path. Actual trials still record all errors/metrics.
+        report["prime_errors"]={}
+        for name,(_,fn) in candidates.items():
+            try:
+                fn(panels[0])
+                torch.cuda.synchronize()
+            except Exception as exc:
+                torch.cuda.synchronize()
+                report["prime_errors"][name]=repr(exc)
+        gc.collect();torch.cuda.empty_cache()
+        event_timings(torch,lambda:reference(panels[0]),96,graph=True,label="mlp_prime_"+stage)
+        persist()
     report["sweeps"]=[]
     for index,order in enumerate((list(candidates),list(reversed(candidates)))):
         x=panels[index]
@@ -162,8 +176,8 @@ def layer_case(torch,mlp,panels,scales,index,repeats,report,persist):
     benchmark_stage(torch,mlp,"down",gate_refs,down_refs,down_refs,down,repeats,persist,report["down"])
 
 
-def main():
-    p=argparse.ArgumentParser(description=__doc__)
+def main(*,layer_runner=layer_case,ranker=rank_stage,scope=__doc__):
+    p=argparse.ArgumentParser(description=scope)
     p.add_argument("--model-path",type=Path,required=True)
     p.add_argument("--output-dir",type=Path,required=True)
     p.add_argument("--cases",nargs="+",default=["128:256","256:512"])
@@ -203,7 +217,7 @@ def main():
     if not torch.cuda.is_available() or torch.cuda.get_device_capability(0)!=(8,6):
         raise RuntimeError("SM86 CUDA required")
     a.output_dir.mkdir(parents=True)
-    q=dict(complete=False,scope=__doc__,runtime=runtime_probe(),model=str(a.model_path),
+    q=dict(complete=False,scope=scope,runtime=runtime_probe(),model=str(a.model_path),
            commit=subprocess.check_output(["git","rev-parse","HEAD"],cwd=ROOT,text=True).strip(),
            sources=a.sources,repeats=a.repeats,environment=settings,cases=[])
     def persist():save(a.output_dir/"mlp.json",q)
@@ -227,11 +241,11 @@ def main():
                     layer=dict(layer=index)
                     report["layers"].append(layer)
                     print("MLP_LAYER",b,c,index,flush=True)
-                    layer_case(torch,model.model.layers[index].mlp,[p[index] for p in panels],
+                    layer_runner(torch,model.model.layers[index].mlp,[p[index] for p in panels],
                                scales,index,a.repeats,layer,persist)
                     gc.collect();torch.cuda.empty_cache()
-                report["ranked_gate"]=rank_stage(report["layers"],"gate")
-                report["ranked_down"]=rank_stage(report["layers"],"down")
+                report["ranked_gate"]=ranker(report["layers"],"gate")
+                report["ranked_down"]=ranker(report["layers"],"down")
                 print("FUSED_MLP_CASE",b,c,json.dumps(dict(gate=report["ranked_gate"],down=report["ranked_down"])),flush=True)
                 del panels;gc.collect();torch.cuda.empty_cache();persist()
             q["complete"]=True
