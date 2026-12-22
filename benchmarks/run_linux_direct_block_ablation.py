@@ -10,6 +10,7 @@ Margin mode is untimed and compares all teacher steps, including warmups.
 Packed MLP mode compares the same direct graph with separate vs packed gate/up. 
 """
 import argparse
+from contextlib import ExitStack
 import gc
 import json
 import math
@@ -86,13 +87,17 @@ def compare_margins(reference, candidate, sources):
 
 
 def run_arm(torch, model, rows, b, c, warmup, steps, direct, *, graph=False, diagnostic=False,
-            packed_mlp=None):
+            packed_mlp=None, mlp_override=None, observe=None):
     from isocline_infer.engine.batch import BatchItem
     from isocline_infer.engine.batch_executor import BatchedModelExecutor
     from isocline_infer.models import w8a8_model, chunked_decode
     from benchmarks.run_linux_g32_mlp_model import release
     from benchmarks.run_gpu_roofline import gpu_snapshot
 
+    if mlp_override is not None and (not graph or not direct or packed_mlp is not None):
+        raise ValueError("Experimental MLP override requires an isolated direct graph")
+    if observe is not None and not diagnostic:
+        raise ValueError("Logit observer requires diagnostic mode")
     if packed_mlp is not None:
         from isocline_infer.models.packed_mlp import configure_packed_gate_up,activation_counts
         if not graph or not direct:
@@ -118,6 +123,7 @@ def run_arm(torch, model, rows, b, c, warmup, steps, direct, *, graph=False, dia
     ex=None
     history=c-warmup-steps-1
     probe=None
+    stack=ExitStack()
     try:
         torch.cuda.reset_peak_memory_stats()
         w8a8_model.reset_stats()
@@ -134,6 +140,8 @@ def run_arm(torch, model, rows, b, c, warmup, steps, direct, *, graph=False, dia
             if any(activation_counts(model)):
                 raise RuntimeError("Packed MLP activated during baseline prefill")
             configure_packed_gate_up(model,packed_mlp)
+        if mlp_override is not None:
+            stack.enter_context(mlp_override)
 
         def labels(logical):
             return [rows[i%len(rows)][logical+1] for i in range(b)]
@@ -147,6 +155,8 @@ def run_arm(torch, model, rows, b, c, warmup, steps, direct, *, graph=False, dia
             raise RuntimeError("Invalid full-vocabulary logits")
         probe=logits.detach().cpu()
         diagnostic_rows=[step_diagnostic(torch,logits,labels(history))] if diagnostic else []
+        if observe is not None:
+            observe(0,logits,labels(history))
         del logits
         times,greedy=[],[]
         for step in range(warmup+steps):
@@ -156,6 +166,8 @@ def run_arm(torch, model, rows, b, c, warmup, steps, direct, *, graph=False, dia
             out=ex.execute_batch(inputs,greedy=not diagnostic)
             elapsed=time.perf_counter()-start
             if diagnostic:
+                if observe is not None:
+                    observe(step+1,out,labels(history+step+1))
                 diagnostic_rows.append(step_diagnostic(torch,out,labels(history+step+1)))
                 out=out.argmax(dim=-1)
             if out.shape!=(b,) or elapsed<=0 or not math.isfinite(elapsed):
@@ -172,9 +184,9 @@ def run_arm(torch, model, rows, b, c, warmup, steps, direct, *, graph=False, dia
         stats=ex.memory_stats()["packed_batch_metadata"]
         graph_stats=ex.decode_graphs.stats() if graph else None
         if graph and (graph_stats["block_table_graph_replays"]!=expected
-                or graph_stats["greedy_replays"]!=warmup+steps
-                or graph_stats["captures"]!=2
-                or graph_stats["block_table_graph_updates"]!=expected-2
+                or graph_stats["greedy_replays"]!=(0 if diagnostic else warmup+steps)
+                or graph_stats["captures"]!=(1 if diagnostic else 2)
+                or graph_stats["block_table_graph_updates"]!=expected-(1 if diagnostic else 2)
                 or any(not key.endswith(":block") for key in graph_stats["keys"])):
             raise RuntimeError("Unexpected direct graph capture/replay counts")
         if packed_mlp is not None:
@@ -197,13 +209,18 @@ def run_arm(torch, model, rows, b, c, warmup, steps, direct, *, graph=False, dia
             report["diagnostic_rows"]=diagnostic_rows
         return report,probe
     finally:
-        if ex is not None:
-            release(ex,list(ex.cache.requests.values()))
-            del ex
-        if packed_mlp is not None:
-            configure_packed_gate_up(model,False)
-        gc.collect()
-        torch.cuda.empty_cache()
+        try:
+            if ex is not None:
+                try:
+                    release(ex,list(ex.cache.requests.values()))
+                finally:
+                    del ex
+        finally:
+            stack.close()
+            if packed_mlp is not None:
+                configure_packed_gate_up(model,False)
+            gc.collect()
+            torch.cuda.empty_cache()
 
 
 def main():
