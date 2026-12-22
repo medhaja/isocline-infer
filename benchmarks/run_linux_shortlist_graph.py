@@ -17,6 +17,7 @@ from benchmarks.run_linux_direct_block_ablation import run_arm
 from benchmarks.run_linux_high_batch_w8a8 import main,timing_gate
 
 PROFILES=("reference","dynamic","fixed")
+REFINED_PROFILES=("reference","dynamic","refined")
 TILES={64:(32,128,64,4,3),128:(64,128,64,4,3),256:(64,128,64,4,3)}
 CAPACITY={64:16,128:32,256:64}
 SHORTLIST=64
@@ -30,10 +31,10 @@ def fallback_capacity(rows):
 
 def fallback_plan(flags,profile):
     """CPU decision on one small, already synchronized mask."""
-    if profile not in PROFILES[1:] or len(flags) not in CAPACITY:
+    if profile not in ("dynamic","fixed","refined") or len(flags) not in CAPACITY:
         raise ValueError("Unsupported fallback profile/rows")
     uncertain=[i for i,clear in enumerate(flags) if not clear]
-    if profile=="dynamic":
+    if profile in ("dynamic","refined"):
         return dict(uncertain=uncertain,full=False,corrected=len(uncertain),executed_rows=len(uncertain))
     cap=fallback_capacity(len(flags))
     overflow=len(uncertain)>cap
@@ -72,6 +73,14 @@ class Prepared:
     def bytes(self):
         return sum(t.numel()*t.element_size() for t in self.bundle+(self.inverse,))
 
+    def run_refined(self,hidden):
+        from isocline_infer.kernels.shortlist_refinement import refined_head
+        if (not self.valid() or hidden.ndim!=2 or hidden.shape[0] not in TILES
+                or hidden.shape[1]!=896):
+            raise RuntimeError("Ineligible refined graph input")
+        return refined_head(hidden,self.weight,self.bundle,inverse_scale=self.inverse,
+                            tile=TILES[hidden.shape[0]],shortlist=SHORTLIST,rows_tile=16)
+
     def run(self,hidden):
         if (not self.valid() or hidden.ndim!=2 or hidden.shape[0] not in TILES
                 or hidden.shape[1]!=896):
@@ -91,6 +100,10 @@ def proof(stats,profile,b,steps):
         expected=fallback_plan(e["clear"],profile)
         if any(e[k]!=v for k,v in expected.items()):
             return False
+        if profile=="refined" and not (len(e["uncertain"])<=e.get("initial_uncertain",-1)<=b
+                and 0<=e.get("active_tiles",-1)<=e.get("total_tiles",-1)
+                and e["total_tiles"]>0):
+            return False
     return True
 
 
@@ -102,7 +115,7 @@ def attach(registry,prepared,profile,stats):
     graph and metadata/allocator remain unchanged. No default dispatch.
     """
     from isocline_infer.models.block_table_decode import block_graph_key
-    if (not registry.block_table_graph or registry.entries or profile not in PROFILES[1:]
+    if (not registry.block_table_graph or registry.entries or profile not in ("dynamic","fixed","refined")
             or registry.model is not prepared.model or not prepared.valid()):
         raise RuntimeError("Requires unused eligible direct graph registry")
     torch=prepared.torch
@@ -117,7 +130,13 @@ def attach(registry,prepared,profile,stats):
         model=registry.model
         h=model.model.forward_batch(entry.batch,registry.cache,decode_metadata=entry.block_metadata)
         hidden=h[0].index_select(0,entry.batch.last_indices).contiguous()
-        ids,_,clear=prepared.run(hidden)
+        if profile=="refined":
+            ids,_,clear,stats_tensor,total_tiles=prepared.run_refined(hidden)
+            # Transfer one small fixed report rather than multiple scalars.
+            entry.shortlist_report=torch.cat((clear.to(torch.int32),stats_tensor))
+            entry.shortlist_total_tiles=total_tiles
+        else:
+            ids,_,clear=prepared.run(hidden)
         entry.shortlist_hidden=hidden
         entry.shortlist_clear=clear
         stats["capture_calls"]+=1
@@ -140,15 +159,22 @@ def attach(registry,prepared,profile,stats):
         hidden=entry.shortlist_hidden
         # Synchronize once for the small mask. Actual fallback launches and
         # host overhead are inside executor timing; no logits copied to host.
-        flags=entry.shortlist_clear.cpu().tolist()
+        extra={}
+        if profile=="refined":
+            report=entry.shortlist_report.cpu().tolist()
+            flags=[bool(v) for v in report[:-2]]
+            extra=dict(initial_uncertain=report[-2],active_tiles=report[-1],
+                       total_tiles=entry.shortlist_total_tiles)
+        else:
+            flags=entry.shortlist_clear.cpu().tolist()
         plan=fallback_plan(flags,profile)
         if plan["full"]:
             result=registry.model.lm_head(hidden).argmax(dim=-1)
-        elif profile=="dynamic" and plan["uncertain"]:
+        elif profile in ("dynamic","refined") and plan["uncertain"]:
             idx=torch.tensor(plan["uncertain"],device=hidden.device,dtype=torch.long)
             fp=registry.model.lm_head(hidden.index_select(0,idx)).argmax(dim=-1)
             result.index_copy_(0,idx,fp)
-        stats["events"].append(dict(clear=flags,**plan))
+        stats["events"].append(dict(clear=flags,**plan,**extra))
         return result
 
     with ExitStack() as stack:
@@ -196,13 +222,16 @@ def compare_greedy(reference,candidate,sources):
                 full_fallback_steps=sum(e["full"] for e in events),mismatches=len(mismatches),
                 clear_mismatches=sum(m["screen_clear"] for m in mismatches),
                 distinct_source_steps=len({(m["step"],m["source"]) for m in mismatches}),
+                initial_uncertain_rows=sum(e.get("initial_uncertain",len(e["uncertain"])) for e in events),
+                active_refinement_tiles=sum(e.get("active_tiles",0) for e in events),
+                total_refinement_tiles=sum(e.get("total_tiles",0) for e in events),
                 details=mismatches)
 
 
-def case_runner(torch,model,prepared,tok,b,c,a,case,persist,**unused):
+def case_runner(torch,model,prepared,tok,b,c,a,case,persist,*,profiles=PROFILES,**unused):
     rows=text_windows(tok,c+1,a.sources)
     case.update(prompt_sha256=digest(rows),timings=[],qualification={})
-    for order in (PROFILES,tuple(reversed(PROFILES))):
+    for order in (profiles,tuple(reversed(profiles))):
         sweep=dict(order=list(order),arms={})
         case["timings"].append(sweep);persist()
         probes={}
@@ -216,7 +245,7 @@ def case_runner(torch,model,prepared,tok,b,c,a,case,persist,**unused):
             print("SHORTLIST_GRAPH",b,c,profile,arm["executor_output_tps"],flush=True)
         labels=torch.tensor([rows[i%len(rows)][c-a.warmup-a.steps] for i in range(b)],dtype=torch.long)
         ref=sweep["arms"]["reference"]
-        for profile in PROFILES[1:]:
+        for profile in profiles[1:]:
             arm=sweep["arms"][profile]
             probe_metrics=summarize([logit_metrics(torch,probes["reference"],probes[profile],labels)])
             greedy=compare_greedy(ref["greedy"],arm,a.sources)
@@ -225,8 +254,8 @@ def case_runner(torch,model,prepared,tok,b,c,a,case,persist,**unused):
                   json.dumps({k:v for k,v in greedy.items() if k!="details"}),flush=True)
         del probes
         persist()
-    for profile in PROFILES[1:]:
-        q=timing_gate([r["arms"] for r in case["timings"]],profile,profiles=PROFILES)
+    for profile in profiles[1:]:
+        q=timing_gate([r["arms"] for r in case["timings"]],profile,profiles=profiles)
         match=all(s["arms"][profile]["vs_reference"]["full_logit_probe"]["bitwise_exact"]
                   and s["arms"][profile]["vs_reference"]["greedy"]["mismatches"]==0
                   for s in case["timings"])

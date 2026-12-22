@@ -46,3 +46,19 @@ GPU tests exercise the genuine direct graph registry and controlled
 uncertainty masks, including no uncertainty, in-capacity correction,
 overflow and metadata/input refresh with preserved output ownership.
 Pending owner-device CUDA validation.
+
+## Owner-device results (RTX 3060 Laptop GPU, SM86)
+
+At commit 2de8bff8, all 14 tests passed. Mean executor output TPS across
+the two reversed orders (12 distinct source windows, 2 warmup + 12 steps):
+
+| Batch/context | Reference FP16 | Dynamic | Fixed |
+|---|---:|---:|---:|
+| 64/256 | 8008.71 | 7838.64 | 7439.52 |
+| 128/256 | 9781.79 | 10565.43 | 10034.58 |
+| 256/256 | 12271.67 | 12880.92 | 12570.19 |
+| 256/512 | 10582.33 | 10907.22 | 10500.12 |
+
+All tested greedy trajectories matched. Only dynamic at 128/256 passed
+both repeat-speed and experimental parity gates. Next experiment:
+prune FP16 correction by vocabulary tile before invoking full row fallback.

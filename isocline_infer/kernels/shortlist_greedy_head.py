@@ -123,7 +123,7 @@ def _rescore(X,W,IDS,XN,WN,SCORES,ERROR,N:tl.constexpr,K:tl.constexpr,
 
 
 @triton.jit
-def _winner(IDS,SCORES,ERROR,OMIT,OUT,VALUE,CLEAR,N:tl.constexpr,L:tl.constexpr):
+def _winner(IDS,SCORES,ERROR,OMIT,OUT,VALUE,CLEAR,LOWER,N:tl.constexpr,L:tl.constexpr):
     row=tl.program_id(0)
     col=tl.arange(0,L)
     token=tl.load(IDS+row*L+col)
@@ -139,10 +139,11 @@ def _winner(IDS,SCORES,ERROR,OMIT,OUT,VALUE,CLEAR,N:tl.constexpr,L:tl.constexpr)
     tl.store(OUT+row,idx.to(tl.int64))
     tl.store(VALUE+row,best.to(tl.float16))
     tl.store(CLEAR+row,clear)
+    tl.store(LOWER+row,lower)
 
 
 def shortlisted_head(x,weight,prepared,*,inverse_scale=None,tile=TILES[1],
-                     shortlist=32,return_kernel=False):
+                     shortlist=32,return_kernel=False,return_bounds=False):
     q,s,wn,wr,wq=prepared
     if (x.ndim!=2 or x.dtype!=torch.float16 or not x.is_cuda or not x.is_contiguous()
             or not 1<=x.shape[0]<=256 or not 1<=x.shape[1]<=4096 or torch.is_grad_enabled()
@@ -182,5 +183,10 @@ def shortlisted_head(x,weight,prepared,*,inverse_scale=None,tile=TILES[1],
     out=torch.empty((m,),device=x.device,dtype=torch.long)
     value=torch.empty((m,),device=x.device,dtype=torch.float16)
     clear=torch.empty((m,),device=x.device,dtype=torch.bool)
-    _winner[(m,)](selected,scores,errors,excluded,out,value,clear,n,shortlist,num_warps=4)
+    lower=torch.empty(m,device=x.device,dtype=torch.float32)
+    _winner[(m,)](selected,scores,errors,excluded,out,value,clear,lower,n,shortlist,num_warps=4)
+    if return_bounds:
+        if return_kernel:
+            raise ValueError("Choose bounds or kernel handle")
+        return out,value,clear,(upper,lower,xn,bn)
     return (out,value,clear,h) if return_kernel else (out,value,clear)
