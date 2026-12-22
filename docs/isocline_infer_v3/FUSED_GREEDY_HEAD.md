@@ -33,3 +33,24 @@ products, partial tiles, ties, and changing graph inputs.
 This is a kernel qualification experiment, not a production dispatch
 change or full-model quality qualification. Future integration should
 retain the exact full-vocabulary API and non-greedy path unchanged.
+
+## Owner results (2026-12-22, commit `7feda9b`)
+
+All 17 tests passed. All tested candidates matched the reference IDs and
+winning FP16 scores on both text-derived panels per shape. Only C64/256
+(fused 32,128,64,4,3; minimum 1.107x) and C256/512 (fused 64,128,32,4,3;
+minimum 1.058x) cleared both timing brackets. C128/256 had a 19.6% reference
+drift in the first bracket; C256/256 had no repeat-qualified winner.
+Do not promote those two shapes based on one faster sweep.
+
+| Rows/context | Backbone graph ms | Full greedy graph ms | Head only ms | Argmax only ms |
+|---|---:|---:|---:|---:|
+| 64/256 | 6.394 | 7.607 | 0.985 | 0.076 |
+| 128/256 | 9.509 | 12.223 | 2.133 | 0.137 |
+| 256/256 | 15.717 | 19.617 | 2.922 | 0.248 |
+| 256/512 | 18.973 | 22.709 | 3.003 | 0.248 |
+
+Independent device graph timings (not additive). Backbone accounts for
+roughly 80% of elapsed model graph time at C256. Prioritize backbone
+projection/activation optimization before integrating the two small
+head-kernel winners; the head prototype remains separate.

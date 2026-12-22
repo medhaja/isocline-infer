@@ -6,7 +6,8 @@ allocation, metadata, model forward, argmax, synchronization and commit, not
 prefill, HTTP, scheduling or transfer of output token IDs to host.
 The gathered control uses compact metadata and bounded chunking when needed.
 Graph mode compares the identical direct eager kernel to direct graph replay.
-Margin mode is untimed and compares all teacher steps, including warmups. 
+Margin mode is untimed and compares all teacher steps, including warmups.
+Packed MLP mode compares the same direct graph with separate vs packed gate/up. 
 """
 import argparse
 import gc
@@ -84,20 +85,26 @@ def compare_margins(reference, candidate, sources):
         details=mismatches)
 
 
-def run_arm(torch, model, rows, b, c, warmup, steps, direct, *, graph=False, diagnostic=False):
+def run_arm(torch, model, rows, b, c, warmup, steps, direct, *, graph=False, diagnostic=False,
+            packed_mlp=None):
     from isocline_infer.engine.batch import BatchItem
     from isocline_infer.engine.batch_executor import BatchedModelExecutor
     from isocline_infer.models import w8a8_model, chunked_decode
     from benchmarks.run_linux_g32_mlp_model import release
     from benchmarks.run_gpu_roofline import gpu_snapshot
 
+    if packed_mlp is not None:
+        from isocline_infer.models.packed_mlp import configure_packed_gate_up,activation_counts
+        if not graph or not direct:
+            raise ValueError("Packed MLP ablation requires direct graph")
+        configure_packed_gate_up(model,False)
     os.environ[FLAG]="1" if direct else "0"
     os.environ[GRAPH_FLAG]="1" if graph else "0"
     os.environ["ISOCLINE_INFER_BATCHED_GRAPH"]="1" if graph else "0"
     os.environ["ISOCLINE_INFER_HIGH_CONCURRENCY_GRAPH"]="1" if graph else "0"
     torch.cuda.empty_cache()
     free,_=torch.cuda.mem_get_info()
-    report=dict(direct=direct,graph=graph,diagnostic=diagnostic,
+    report=dict(direct=direct,graph=graph,diagnostic=diagnostic,packed_mlp=packed_mlp,
                 memory_budget=budget(b,c,free,graph=False),gpu_before=gpu_snapshot())
     # No scratch allocation for exact-size direct graphs; reserve additional
     # headroom for the two independent full-logit and greedy capture pools.
@@ -123,6 +130,10 @@ def run_arm(torch, model, rows, b, c, warmup, steps, direct, *, graph=False, dia
         states=seed_histories(torch,ex,rows,b,history)
         if ex.block_table_builds:
             raise RuntimeError("Direct decode activated during prefill")
+        if packed_mlp is not None:
+            if any(activation_counts(model)):
+                raise RuntimeError("Packed MLP activated during baseline prefill")
+            configure_packed_gate_up(model,packed_mlp)
 
         def labels(logical):
             return [rows[i%len(rows)][logical+1] for i in range(b)]
@@ -166,6 +177,14 @@ def run_arm(torch, model, rows, b, c, warmup, steps, direct, *, graph=False, dia
                 or graph_stats["block_table_graph_updates"]!=expected-2
                 or any(not key.endswith(":block") for key in graph_stats["keys"])):
             raise RuntimeError("Unexpected direct graph capture/replay counts")
+        if packed_mlp is not None:
+            calls=activation_counts(model)
+            # Two captures, each with two warmup forwards and one capture.
+            # Replay doesn't invoke Python. All 24 layers must dispatch.
+            expected_calls=6 if packed_mlp else 0
+            if calls!=[expected_calls]*24:
+                raise RuntimeError(f"Unexpected packed gate/up host calls: {calls}")
+            report["packed_mlp_calls_by_layer"]=calls
         report.update(status="ok",history_start=history,graph_stats=graph_stats,
                       median_ms=None if diagnostic else statistics.median(times),
                       samples_ms=None if diagnostic else times,
@@ -181,6 +200,8 @@ def run_arm(torch, model, rows, b, c, warmup, steps, direct, *, graph=False, dia
         if ex is not None:
             release(ex,list(ex.cache.requests.values()))
             del ex
+        if packed_mlp is not None:
+            configure_packed_gate_up(model,False)
         gc.collect()
         torch.cuda.empty_cache()
 
@@ -190,7 +211,7 @@ def main():
     p.add_argument("--model-path",type=Path,required=True)
     p.add_argument("--output-dir",type=Path,required=True)
     p.add_argument("--cases",nargs="+",default=[f"{b}:{c}" for b,c in CASES])
-    p.add_argument("--mode",choices=("executor","graph","margin"),default="executor")
+    p.add_argument("--mode",choices=("executor","graph","margin","packed_mlp"),default="executor")
     p.add_argument("--sources",type=int,default=12)
     p.add_argument("--warmup",type=int,default=2)
     p.add_argument("--steps",type=int,default=8)
@@ -198,7 +219,7 @@ def main():
     cases=parse_cases(a.cases)
     if a.output_dir.exists() or not 1<=a.sources<=12 or not 2<=a.warmup<=8 or not 4<=a.steps<=24:
         p.error("Fresh output; sources 1..12, warmup 2..8, steps 4..24 required")
-    if a.mode=="graph" and a.warmup+a.steps+1>16:
+    if a.mode in ("graph","packed_mlp") and a.warmup+a.steps+1>16:
         p.error("Graph ablation requires all decode steps to stay within one block-count key")
     configure_linux_threading()
     from run_isocline_infer_v2 import plan,clean_environment
@@ -241,6 +262,10 @@ def main():
     preload_cuda_extensions()
     if not eligible_model(model,torch):
         raise RuntimeError("Expected unquantized FP16 Qwen2.5-0.5B")
+    if a.mode=="packed_mlp":
+        from isocline_infer.models.packed_mlp import prepare_packed_gate_up
+        q["packed_layers"]=prepare_packed_gate_up(model)
+        persist()
     tok=AutoTokenizer.from_pretrained(str(a.model_path),local_files_only=True)
     try:
         with torch.inference_mode():
@@ -248,6 +273,10 @@ def main():
                 rows=text_windows(tok,c+1,a.sources)
                 row=dict(batch=b,context=c,prompt_sha256=digest(rows),sweeps=[])
                 q["cases"].append(row);persist()
+                if a.mode=="packed_mlp":
+                    from benchmarks.profile_linux_packed_mlp import profile
+                    row["layer_profile"]=profile(torch,model,rows,b,c)
+                    persist()
                 orders=((False,True),) if a.mode=="margin" else ((False,True),(True,False))
                 for order in orders:
                     sweep=dict(order=list(order),status="started",arms={})
@@ -255,10 +284,11 @@ def main():
                     probes={}
                     for candidate in order:
                         name="direct" if candidate else "reference"
-                        direct=(candidate or a.mode=="graph")
+                        direct=(candidate or a.mode in ("graph","packed_mlp"))
                         arm,probe=run_arm(torch,model,rows,b,c,a.warmup,a.steps,direct,
-                                          graph=a.mode=="graph" and candidate,
-                                          diagnostic=a.mode=="margin")
+                                          graph=a.mode=="packed_mlp" or (a.mode=="graph" and candidate),
+                                          diagnostic=a.mode=="margin",
+                                          packed_mlp=candidate if a.mode=="packed_mlp" else None)
                         sweep["arms"][name]=arm
                         probes[name]=probe
                         persist()
@@ -289,7 +319,7 @@ def main():
                     del probes
                     persist()
                 if a.mode!="margin":
-                    row.update(qualify(row["sweeps"],exact=a.mode=="graph"))
+                    row.update(qualify(row["sweeps"],exact=a.mode in ("graph","packed_mlp")))
                 persist()
                 print("CASE",b,c,json.dumps({k:v for k,v in row.items() if k!="sweeps"}),flush=True)
             q["complete"]=True
