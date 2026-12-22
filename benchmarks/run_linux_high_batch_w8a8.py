@@ -211,7 +211,8 @@ def prepare_caches(torch,model,scales):
 
 
 def main(*,scope=__doc__,profiles=PROFILES,prepare=prepare_caches,arm_runner=arm,
-         rows_builder=text_windows,report_name="high_batch.json"):
+         rows_builder=text_windows,report_name="high_batch.json",case_fn=run_case,
+         calibration_mode="smooth_mlp",allowed_rows=ROWS):
     p=argparse.ArgumentParser(description=scope)
     p.add_argument("--model-path",type=Path,required=True)
     p.add_argument("--output-dir",type=Path,required=True)
@@ -221,10 +222,10 @@ def main(*,scope=__doc__,profiles=PROFILES,prepare=prepare_caches,arm_runner=arm
     p.add_argument("--steps",type=int,default=8)
     a=p.parse_args()
     cases=parse_cases(a.cases)
-    if (a.output_dir.exists() or any(b not in ROWS for b,c in cases)
+    if (a.output_dir.exists() or any(b not in allowed_rows for b,c in cases)
             or not 2<=a.sources<=12 or not 2<=a.warmup<=8 or not 4<=a.steps
             or a.warmup+a.steps+1>16):
-        p.error("Fresh output, C128/C256, 2..12 sources and 5..16 graph steps required")
+        p.error(f"Fresh output, rows {allowed_rows}, 2..12 sources and 5..16 graph steps required")
     configure_linux_threading()
     from run_isocline_infer_v2 import plan,clean_environment
     from benchmarks.run_linux_tuned_w8a8 import overrides
@@ -264,7 +265,7 @@ def main(*,scope=__doc__,profiles=PROFILES,prepare=prepare_caches,arm_runner=arm
     preload_cuda_extensions()
     if not eligible_model(model,torch):
         raise RuntimeError("Expected ordinary FP16 SM86 model")
-    scales,calibration=calibrate(model,a.model_path,"smooth_mlp")
+    scales,calibration=calibrate(model,a.model_path,calibration_mode)
     q["calibration"]=calibration
     prepared=prepare(torch,model,scales)
     q["additional_quantized_bytes"]=sum(p.bytes for p in prepared)
@@ -277,7 +278,7 @@ def main(*,scope=__doc__,profiles=PROFILES,prepare=prepare_caches,arm_runner=arm
             for b,c in cases:
                 case=dict(batch=b,context=c)
                 q["cases"].append(case);persist()
-                run_case(torch,model,prepared,tok,b,c,a,case,persist,profiles=profiles,
+                case_fn(torch,model,prepared,tok,b,c,a,case,persist,profiles=profiles,
                          arm_runner=arm_runner,rows_builder=rows_builder)
             q["complete"]=True
     finally:

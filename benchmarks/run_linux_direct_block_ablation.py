@@ -87,7 +87,7 @@ def compare_margins(reference, candidate, sources):
 
 
 def run_arm(torch, model, rows, b, c, warmup, steps, direct, *, graph=False, diagnostic=False,
-            packed_mlp=None, mlp_override=None, observe=None):
+            packed_mlp=None, mlp_override=None, observe=None, graph_override=None):
     from isocline_infer.engine.batch import BatchItem
     from isocline_infer.engine.batch_executor import BatchedModelExecutor
     from isocline_infer.models import w8a8_model, chunked_decode
@@ -96,6 +96,8 @@ def run_arm(torch, model, rows, b, c, warmup, steps, direct, *, graph=False, dia
 
     if mlp_override is not None and (not graph or not direct or packed_mlp is not None):
         raise ValueError("Experimental MLP override requires an isolated direct graph")
+    if graph_override is not None and (not graph or not direct or diagnostic or mlp_override is not None or packed_mlp is not None):
+        raise ValueError("Greedy graph override requires isolated direct graph timing")
     if observe is not None and not diagnostic:
         raise ValueError("Logit observer requires diagnostic mode")
     if packed_mlp is not None:
@@ -142,6 +144,8 @@ def run_arm(torch, model, rows, b, c, warmup, steps, direct, *, graph=False, dia
             configure_packed_gate_up(model,packed_mlp)
         if mlp_override is not None:
             stack.enter_context(mlp_override)
+        if graph_override is not None:
+            stack.enter_context(graph_override(ex.decode_graphs))
 
         def labels(logical):
             return [rows[i%len(rows)][logical+1] for i in range(b)]
