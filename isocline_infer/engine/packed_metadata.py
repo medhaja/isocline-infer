@@ -66,7 +66,12 @@ def build_packed_batch(cache, items, device, *, include_graph_rows=False,
     descriptors = ([spec[-2] for spec in specs]+[spec[-1] for spec in specs]) if graph_rows else []
     mixed=plan_mixed_direct(cache,items) if allow_mixed_block_table else None
     extra=(mixed[1]+mixed[3]) if mixed is not None else []
-    flat = torch.tensor(tokens+positions+writes+last+reads+descriptors+extra,device=device,dtype=torch.long)
+    prefill=None
+    if mixed is not None:
+        from isocline_infer.models.mixed_prefill import plan
+        prefill=plan(cache,items,mixed[0])
+    prefill_extra=(prefill[0]+prefill[1]+prefill[2]) if prefill is not None else []
+    flat = torch.tensor(tokens+positions+writes+last+reads+descriptors+extra+prefill_extra,device=device,dtype=torch.long)
     read_base = 3*n+count
     segments = [BatchSegment(request_id=request_id,start=start,end=end,
                               past_length=past,read_slots=flat.narrow(0,read_base+off,length))
@@ -83,6 +88,9 @@ def build_packed_batch(cache, items, device, *, include_graph_rows=False,
         table=flat.narrow(0,base,rows*nb).view(rows,nb)
         lengths=flat.narrow(0,base+rows*nb,rows)
         batch.mixed_block_decode_metadata=BlockTableDecode(table,lengths,ragged=True)
+        if prefill is not None:
+            from isocline_infer.models.mixed_prefill import from_flat
+            batch.mixed_prefill_metadata=from_flat(flat,base+len(extra),prefill)
     return batch, flat.numel()
 
 

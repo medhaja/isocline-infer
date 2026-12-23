@@ -70,6 +70,8 @@ class BatchedModelExecutor(PrefixModelExecutor):
         self.mixed_block_decode = (self.block_table_decode
             and os.environ.get(MIXED_FLAG,"0")=="1")
         self.mixed_block_table_builds = 0
+        self.mixed_prefill_builds = 0
+        self.mixed_prefill_tokens = 0
         self.mixed_block_table_rows = 0
         self.block_table_builds = 0
         self.compact_metadata_builds = 0
@@ -148,6 +150,9 @@ class BatchedModelExecutor(PrefixModelExecutor):
                 if batch.mixed_block_decode_metadata is not None:
                     self.mixed_block_table_builds+=1
                     self.mixed_block_table_rows+=batch.mixed_block_decode_metadata.table.shape[0]
+                if batch.mixed_prefill_metadata is not None:
+                    self.mixed_prefill_builds+=1
+                    self.mixed_prefill_tokens+=batch.mixed_prefill_metadata.tokens
             self.packed_metadata_builds += 1
             self.packed_metadata_values += count
             return batch

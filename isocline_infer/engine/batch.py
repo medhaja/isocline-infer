@@ -60,6 +60,9 @@ class PackedBatch:
     # mixed eager batch. Never use as a whole-batch graph key.
     mixed_block_decode_metadata: object | None = None
 
+    # Direct prefill suffix metadata, paired only with mixed_block_decode_metadata.
+    mixed_prefill_metadata: object | None = None
+
     @property
     def num_tokens(self):
         return self.input_ids.shape[1]

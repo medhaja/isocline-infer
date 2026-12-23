@@ -24,8 +24,11 @@ from isocline_infer.engine.decode_isolation import FLAG as ISOLATE,MAX_DEFERRALS
 from isocline_infer.models.block_table_decode import (
     FLAG,GRAPH_FLAG,RAGGED_FLAG,DYNAMIC_FLAG,DYNAMIC_EAGER_FLAG,MIXED_FLAG)
 
+from isocline_infer.models.mixed_prefill import FLAG as PREFILL_FLAG
+
 PROFILES=("reference","dynamic","isolated")
 MIXED_PROFILES=("dynamic","isolated","mixed","mixed_isolated")
+PREFILL_PROFILES=("mixed","mixed_prefill")
 GRAPH_CAP=6
 
 
@@ -120,6 +123,7 @@ def wave(torch,ex,b,c,work,isolated):
     graph=ex.decode_graphs
     before=graph.stats()
     mixed_before=ex.mixed_block_table_builds,ex.mixed_block_table_rows
+    prefill_before=ex.mixed_prefill_builds,ex.mixed_prefill_tokens
     trace=[]
     execute=ex.execute_batch
 
@@ -130,6 +134,7 @@ def wave(torch,ex,b,c,work,isolated):
             raise RuntimeError("Expected scheduler greedy single-token decode")
         g0,d0,e0=graph.replays,graph.block_graph_replays,graph.dynamic_eager_fallbacks
         mb0,mr0=ex.mixed_block_table_builds,ex.mixed_block_table_rows
+        pb0,pt0=ex.mixed_prefill_builds,ex.mixed_prefill_tokens
         start=time.perf_counter()
         out=execute(items,greedy=greedy)
         elapsed=(time.perf_counter()-start)*1000
@@ -138,7 +143,9 @@ def wave(torch,ex,b,c,work,isolated):
             graph=graph.replays-g0,block_graph=graph.block_graph_replays-d0,
             padded_eager=graph.dynamic_eager_fallbacks-e0,
             mixed_block=ex.mixed_block_table_builds-mb0,
-            mixed_block_rows=ex.mixed_block_table_rows-mr0))
+            mixed_block_rows=ex.mixed_block_table_rows-mr0,
+            mixed_prefill=ex.mixed_prefill_builds-pb0,
+            mixed_prefill_tokens=ex.mixed_prefill_tokens-pt0))
         return out
 
     ex.execute_batch=traced
@@ -168,6 +175,14 @@ def wave(torch,ex,b,c,work,isolated):
                    for t in trace)
             or (not ex.mixed_block_decode and mixed_steps)):
         raise RuntimeError("Mixed direct attention accounting mismatch")
+    prefill_steps=ex.mixed_prefill_builds-prefill_before[0]
+    prefill_tokens=ex.mixed_prefill_tokens-prefill_before[1]
+    if (prefill_steps!=sum(t["mixed_prefill"] for t in trace)
+            or prefill_tokens!=sum(t["mixed_prefill_tokens"] for t in trace)
+            or any(t["mixed_prefill"] not in (0,1)
+                   or t["mixed_prefill_tokens"]!=(t["prefill_tokens"] if t["mixed_prefill"] else 0)
+                   or (t["mixed_prefill"] and not t["mixed_block"]) for t in trace)):
+        raise RuntimeError("Direct prefill accounting mismatch")
     expected=sum(r["cap"] for r in work)
     prompts=sum(len(r["prompt"]) for r in work)
     if (set(sc.finished)!={r["id"] for r in work} or sc.has_work
@@ -200,6 +215,7 @@ def wave(torch,ex,b,c,work,isolated):
         graph_decode_row_fraction=g["direct_graph_decode_rows"]/decode_rows,
         step_kinds=dict(hist),latency=latency_summary(metrics,gaps),
         mixed_block_steps=mixed_steps,mixed_block_rows=mixed_rows,
+        mixed_prefill_steps=prefill_steps,mixed_prefill_tokens=prefill_tokens,
         mixed_direct_row_fraction=mixed_rows/decode_rows,
         executor_seconds_by_kind={k:sum(t["executor_ms"] for t in trace if t["kind"]==k)/1000
                                   for k in hist},
@@ -212,12 +228,13 @@ def run_arm(torch,model,b,c,work,profile):
     from benchmarks.run_gpu_roofline import gpu_snapshot
     direct=profile!="reference"
     isolated=profile in ("isolated","mixed_isolated")
-    mixed=profile in ("mixed","mixed_isolated")
-    if profile not in (*PROFILES,*MIXED_PROFILES):
+    mixed=profile in ("mixed","mixed_isolated","mixed_prefill")
+    direct_prefill=profile=="mixed_prefill"
+    if profile not in (*PROFILES,*MIXED_PROFILES,*PREFILL_PROFILES):
         raise ValueError("Unsupported scheduler profile")
     os.environ.update({FLAG:str(int(direct)),GRAPH_FLAG:str(int(direct)),
         RAGGED_FLAG:"1",DYNAMIC_FLAG:"1",DYNAMIC_EAGER_FLAG:str(int(direct)),
-        ISOLATE:str(int(isolated)),MIXED_FLAG:str(int(mixed))})
+        ISOLATE:str(int(isolated)),MIXED_FLAG:str(int(mixed)),PREFILL_FLAG:str(int(direct_prefill))})
     torch.cuda.empty_cache()
     free,_=torch.cuda.mem_get_info()
     # Same admission bound for every arm, accounting for dynamic scratch
@@ -243,6 +260,8 @@ def run_arm(torch,model,b,c,work,profile):
         result["measured"]=wave(torch,ex,b,c,work,isolated)
         if mixed and result["measured"]["mixed_block_steps"]<=0:
             raise RuntimeError("Mixed direct profile did not activate")
+        if bool(result["measured"]["mixed_prefill_steps"])!=direct_prefill:
+            raise RuntimeError("Unexpected direct prefill activation")
         result["warmup_parity"]=sequence_comparison(result["warmup"]["outputs"],result["measured"]["outputs"])
         result.update(status="ok",peak_allocated_mib=torch.cuda.max_memory_allocated()/MIB,
                       peak_reserved_mib=torch.cuda.max_memory_reserved()/MIB,gpu_after=gpu_snapshot())
@@ -277,11 +296,11 @@ def schedule_signature(wave):
     return [(t["kind"],t["rows"],t["decode_rows"],t["prefill_tokens"]) for t in wave["trace"]]
 
 
-def run_case(torch,model,tok,b,c,report,persist,*,mixed_ablation=False):
+def run_case(torch,model,tok,b,c,report,persist,*,mixed_ablation=False,prefill_ablation=False):
     work=workload(text_windows(tok,c+16,12),b,c)
     report.update(batch=b,context=c,workload_sha256=digest(work),requests=len(work),
                   prompt_lengths=[len(r["prompt"]) for r in work],caps=[r["cap"] for r in work],sweeps=[])
-    profiles=MIXED_PROFILES if mixed_ablation else PROFILES
+    profiles=PREFILL_PROFILES if prefill_ablation else MIXED_PROFILES if mixed_ablation else PROFILES
     for order in (profiles,tuple(reversed(profiles))):
         sweep=dict(order=list(order),arms={})
         report["sweeps"].append(sweep);persist()
@@ -296,10 +315,11 @@ def run_case(torch,model,tok,b,c,report,persist,*,mixed_ablation=False):
                   "block_graph_rows",m["graph_decode_row_fraction"],
                   "isolated_steps",m["scheduler"]["isolated_steps"],
                   "mixed_block_steps",m["mixed_block_steps"],"mixed_direct_rows",m["mixed_direct_row_fraction"],
+                  "direct_prefill_steps",m["mixed_prefill_steps"],"prefill_tokens",m["mixed_prefill_tokens"],
                   "executor_seconds",m["executor_seconds_by_kind"],
                   "p95_ttft",m["latency"]["ttft_ms"]["p95"],flush=True)
     arms=[s["arms"] for s in report["sweeps"]]
-    comparisons=(("mixed","dynamic"),("mixed_isolated","isolated"),("mixed_isolated","mixed"),
+    comparisons=(("mixed_prefill","mixed"),) if prefill_ablation else (("mixed","dynamic"),("mixed_isolated","isolated"),("mixed_isolated","mixed"),
                  ("mixed","isolated")) if mixed_ablation else (
                  ("dynamic","reference"),("isolated","reference"),("isolated","dynamic"))
     report["qualification"]={}
@@ -307,7 +327,7 @@ def run_case(torch,model,tok,b,c,report,persist,*,mixed_ablation=False):
         q=qualify(arms,p,ref)
         same=all(schedule_signature(s[p]["measured"])==schedule_signature(s[ref]["measured"]) for s in arms)
         q["schedule_parity"]=same
-        if (p,ref) in (("mixed","dynamic"),("mixed_isolated","isolated")):
+        if (p,ref) in (("mixed","dynamic"),("mixed_isolated","isolated"),("mixed_prefill","mixed")):
             q["experiment_qualified"] &= same
         report["qualification"][f"{p}_vs_{ref}"]=q
     print("SCHEDULER_CASE",b,c,json.dumps({k:{x:v[x] for x in
@@ -323,8 +343,9 @@ def main():
     p.add_argument("--cases",nargs="+",default=["32:256","64:256","128:512"])
     p.add_argument("--mixed-ablation",action="store_true",help="Compare mixed direct attention and isolation in a 2x2 ablation")
     p.add_argument("--mixed-parity-audit",action="store_true",help="Same-history mixed attention numerical isolation (not a speed benchmark)")
+    p.add_argument("--mixed-prefill-ablation",action="store_true",help="Compare direct prefill against unchanged mixed decode")
     a=p.parse_args()
-    if a.mixed_ablation and a.mixed_parity_audit:
+    if sum((a.mixed_ablation,a.mixed_parity_audit,a.mixed_prefill_ablation))>1:
         p.error("Choose one mixed experiment")
     cases=parse_cases(a.cases)
     if a.output_dir.exists():
@@ -348,7 +369,7 @@ def main():
         ISOCLINE_INFER_MAX_DECODE_GRAPHS=str(GRAPH_CAP),ISOCLINE_INFER_GRAPH_MAX_CONTEXT="512",
         ISOCLINE_INFER_MAX_CONTEXT_PADDING_RATIO="2.0")
     settings.update({FLAG:"0",GRAPH_FLAG:"0",RAGGED_FLAG:"1",DYNAMIC_FLAG:"1",
-                     DYNAMIC_EAGER_FLAG:"0",ISOLATE:"0",MIXED_FLAG:"0"})
+                     DYNAMIC_EAGER_FLAG:"0",ISOLATE:"0",MIXED_FLAG:"0",PREFILL_FLAG:"0"})
     env=clean_environment(os.environ,settings)
     os.environ.clear();os.environ.update(env)
     import torch
@@ -364,8 +385,9 @@ def main():
     q=dict(complete=False,scope=__doc__,commit=subprocess.check_output(
         ["git","rev-parse","HEAD"],cwd=ROOT,text=True).strip(),model=str(a.model_path),
         runtime=runtime_probe(),environment=settings,mixed_ablation=a.mixed_ablation,
-        mixed_parity_audit=a.mixed_parity_audit,cases=[])
-    filename=("mixed_parity.json" if a.mixed_parity_audit else
+        mixed_parity_audit=a.mixed_parity_audit,mixed_prefill_ablation=a.mixed_prefill_ablation,cases=[])
+    filename=("mixed_prefill.json" if a.mixed_prefill_ablation else
+              "mixed_parity.json" if a.mixed_parity_audit else
               "mixed_scheduler.json" if a.mixed_ablation else "dynamic_scheduler.json")
     if a.mixed_parity_audit:
         q["scope"]="Same-history mixed attention audit; measured wave time is not serving throughput."
@@ -385,7 +407,7 @@ def main():
                     from benchmarks.run_linux_mixed_parity import run_case as audit_case
                     audit_case(torch,model,tok,b,c,report,persist)
                 else:
-                    run_case(torch,model,tok,b,c,report,persist,mixed_ablation=a.mixed_ablation)
+                    run_case(torch,model,tok,b,c,report,persist,mixed_ablation=a.mixed_ablation,prefill_ablation=a.mixed_prefill_ablation)
             q["complete"]=True
     finally:
         persist()

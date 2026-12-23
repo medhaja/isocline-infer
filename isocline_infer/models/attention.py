@@ -616,6 +616,15 @@ class Attention(nn.Module):
                 outputs.append(decode_attention(q[:,:,:prefix_rows,:].contiguous(),
                                                 cache,layer_idx,mixed))
 
+            direct_prefill=getattr(batch,"mixed_prefill_metadata",None)
+            if direct_prefill is not None:
+                if (mixed is None or direct_prefill.tokens!=num_tokens-prefix_rows
+                        or direct_prefill.descriptors.shape[0]!=len(batch.segments)-prefix_rows):
+                    raise ValueError("Invalid direct prefill suffix")
+                from isocline_infer.kernels.mixed_prefill_gqa import mixed_prefill_gqa
+                outputs.append(mixed_prefill_gqa(q[:,:,prefix_rows:,:].contiguous(),
+                    cache.keys[layer_idx],cache.values[layer_idx],direct_prefill))
+
             # Coalesce adjacent equal-length cold requests only. The
             # experimental route never changes historical KV attention.
             mode = os.environ.get("ISOCLINE_INFER_BATCH_PREFILL", "off")
@@ -626,7 +635,7 @@ class Attention(nn.Module):
                 eligible = False
             groups = (runs(batch.segments, num_tokens) if eligible else
                       ((i, i+1, None) for i in range(len(batch.segments))))
-            for first, last, width in groups:
+            for first, last, width in (() if direct_prefill is not None else groups):
                 if first<prefix_rows:
                     if last>prefix_rows:
                         raise ValueError("Prefill group overlaps mixed decode prefix")
