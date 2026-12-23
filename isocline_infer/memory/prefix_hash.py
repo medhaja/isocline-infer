@@ -32,14 +32,15 @@ class PrefixHasher:
             parent_hash + payload
         ).digest()
 
-    def hash_prefix(self, token_ids):
+    def hash_prefix(self, token_ids, known=()):
+        """Hash every complete block, reusing `known` leading block hashes."""
 
-        hashes = []
+        hashes = list(known)
 
-        parent = self.root_hash
+        parent = hashes[-1] if hashes else self.root_hash
 
         for start in range(
-            0,
+            len(hashes) * self.block_size,
             len(token_ids) - self.block_size + 1,
             self.block_size
         ):

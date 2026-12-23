@@ -74,6 +74,8 @@ class PrefixCache:
 
         state.block_table.extend(matched)
 
+        state.block_hashes = hashes[:len(matched)]
+
         state.length = (
             len(matched) * self.block_size
         )
@@ -85,6 +87,14 @@ class PrefixCache:
 
         return state.length
 
+    def needs_publish(self, state):
+        """True once a block was completed since the last publication."""
+
+        return (
+            state.length // self.block_size
+            > len(state.block_hashes)
+        )
+
     def publish(self, state, token_ids):
 
         self.cache.validate_state(state)
@@ -92,7 +102,12 @@ class PrefixCache:
         if len(token_ids) != state.length:
             raise ValueError("Token history mismatch")
 
-        hashes = self.hasher.hash_prefix(token_ids)
+        hashes = self.hasher.hash_prefix(
+            token_ids,
+            known=state.block_hashes
+        )
+
+        state.block_hashes = hashes
 
         for logical_idx, block_hash in enumerate(hashes):
 

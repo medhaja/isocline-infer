@@ -457,7 +457,11 @@ class ContinuousBatchingScheduler:
 
             # Publish completed immutable blocks.
             # Includes generated history on later steps.
-            if self.config.enable_prefix_cache:
+            # Skipped until another block is complete: nothing new to publish.
+            if (
+                self.config.enable_prefix_cache
+                and self.executor.prefix.needs_publish(request.state)
+            ):
 
                 self.executor.prefix.publish(
 

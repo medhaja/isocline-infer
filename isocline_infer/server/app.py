@@ -45,6 +45,24 @@ DEBUG_LOGGING = os.environ.get("ISOCLINE_INFER_DEBUG", "0") == "1"
 logger = logging.getLogger(__name__)
 
 
+def parse_stream_flush_ms(value):
+    """0 writes every token at once; otherwise group tokens for up to N ms."""
+
+    ms = float(value)
+
+    if not 0 <= ms <= 200:
+        raise ValueError(
+            "ISOCLINE_INFER_STREAM_FLUSH_MS must be 0..200"
+        )
+
+    return ms
+
+
+STREAM_FLUSH_MS = parse_stream_flush_ms(
+    os.environ.get("ISOCLINE_INFER_STREAM_FLUSH_MS", "0")
+)
+
+
 def error_payload(message, code):
 
     return {
@@ -536,6 +554,9 @@ async def stream_completion(
             })
 
         last_activity = time.monotonic()
+        flush_seconds = STREAM_FLUSH_MS / 1000
+        pending = []
+        emitted = False
 
         while True:
 
@@ -571,6 +592,10 @@ async def stream_completion(
                     last_activity = time.monotonic()
                 else:
                     await handle.wait_for_stream_activity(remaining)
+                    if emitted and flush_seconds and not handle.result.done():
+                        # Let a few tokens queue up, then send them together.
+                        # The first token is never delayed.
+                        await asyncio.sleep(flush_seconds)
                 continue
 
             if DEBUG_LOGGING:
@@ -589,7 +614,16 @@ async def stream_completion(
 
             if delta:
 
-                yield text_chunk(delta)
+                pending.append(text_chunk(delta))
+
+            # One write per wakeup: same SSE events, fewer socket writes.
+            if pending and (handle.tokens.empty() or not flush_seconds):
+
+                yield "".join(pending)
+
+                pending.clear()
+
+                emitted = True
 
                 last_activity = time.monotonic()
 

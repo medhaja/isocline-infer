@@ -69,7 +69,8 @@ class Scaling(unittest.TestCase):
             self.assertEqual(old["trajectory_sha256"],new["trajectory_sha256"])
             self.assertEqual(new["generated_tokens"],12)
             self.assertEqual(new["median"]["ensure_free_calls"],5)
-            self.assertEqual(new["median"]["publish_calls"],4 if enabled else 0)
+            # No block is completed in this step, so nothing is republished.
+            self.assertEqual(new["median"]["publish_calls"],0)
 
 
 if __name__=="__main__":

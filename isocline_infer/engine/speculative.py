@@ -88,6 +88,8 @@ def truncate_committed(cache, state, length):
         cache.allocator.release(block)
     del state.block_table[keep:]
     state.length = length
+    # Rolled-back tokens may be replaced; never reuse their block hashes.
+    del state.block_hashes[length // state.block_size:]
 
 
 @dataclass(frozen=True)

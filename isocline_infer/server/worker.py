@@ -29,6 +29,7 @@ from isocline_infer.engine.request import InferenceRequest
 
 from isocline_infer.server.config import ServerConfig
 from isocline_infer.server import idle_coalesce
+from isocline_infer.models import fp16_accumulation
 
 from isocline_infer.server.protocol import (
     RequestHandle,
@@ -40,6 +41,8 @@ from isocline_infer.server.protocol import (
 DEBUG_LOGGING = os.environ.get("ISOCLINE_INFER_DEBUG", "0") == "1"
 
 logger = logging.getLogger("isocline_infer.worker")
+
+SNAPSHOT_INTERVAL_SECONDS = 0.1
 
 
 class InferenceWorker:
@@ -193,6 +196,7 @@ class InferenceWorker:
 
         startup_event("worker.load_model.end")
         self.model.eval()
+        fp16_accumulation.install(self.model, fp16_accumulation.from_env())
         startup_event("worker.preload.begin")
         preload_cuda_extensions()
         startup_event("worker.preload.end")
@@ -554,6 +558,8 @@ class InferenceWorker:
 
             self._update_snapshot()
 
+            snapshot_at = time.perf_counter()
+
             self.ready.set_result(True)
 
             while True:
@@ -814,7 +820,18 @@ class InferenceWorker:
                         result=result
                     )
 
-                self._update_snapshot()
+                # Metrics walk every request and cached block. Refresh them at
+                # most ten times a second while busy, and always when idle.
+                now = time.perf_counter()
+
+                if (
+                    not active
+                    or now - snapshot_at >= SNAPSHOT_INTERVAL_SECONDS
+                ):
+
+                    self._update_snapshot()
+
+                    snapshot_at = now
 
             # Graceful shutdown.
 

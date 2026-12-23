@@ -17,6 +17,12 @@ class SequenceState:
 
     closed: bool = False
 
+    # Chained hashes of the completed blocks, in logical order. Token history
+    # is append-only, so publication only hashes newly completed blocks.
+    block_hashes: list[bytes] = field(
+        default_factory=list
+    )
+
     @property
     def num_blocks(self):
 
