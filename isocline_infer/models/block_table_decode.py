@@ -12,7 +12,9 @@ RAGGED_BUCKETS = (64, 128, 256, 512)
 DYNAMIC_FLAG = "ISOCLINE_INFER_EXPERIMENTAL_DYNAMIC_BLOCK_GRAPH"
 DYNAMIC_EAGER_FLAG = "ISOCLINE_INFER_EXPERIMENTAL_DYNAMIC_EAGER_FALLBACK"
 MIXED_FLAG = "ISOCLINE_INFER_EXPERIMENTAL_MIXED_BLOCK_GQA"
-# 256 - ceil(256 / 1.5) = 85; reserve the next convenient bound.
+COVERAGE_FLAG = "ISOCLINE_INFER_EXPERIMENTAL_GRAPH_COVERAGE"
+COVERAGE_ROWS = (1,2,4,8,16,32,64,128,256)
+# A power-of-two ceiling with <=2x padding needs at most 127 dummy rows.
 DYNAMIC_SCRATCH_BLOCKS = 128
 
 
@@ -39,18 +41,32 @@ def dynamic_rows_enabled():
             and os.environ.get(DYNAMIC_FLAG,"0")=="1")
 
 
+def coverage_mode():
+    mode=os.environ.get(COVERAGE_FLAG,"off")
+    if mode not in ("off","relaxed","complete"):
+        raise ValueError("Invalid experimental graph coverage mode")
+    return mode if dynamic_rows_enabled() else "off"
+
+
 def dynamic_graph_bucket(rows):
-    """Bound extra query-row work to at most 50% of the real rows."""
-    if not dynamic_rows_enabled() or not 16<=rows<=256:
+    """Default <=50% extra rows; opt-in ceiling <=100%, including small rows."""
+    mode=coverage_mode()
+    minimum=1 if mode=="complete" else 16
+    if not dynamic_rows_enabled() or not minimum<=rows<=256:
         return None
-    size=next(b for b in RAGGED_ROWS if b>=rows)
-    return size if 2*size<=3*rows else None
+    buckets=COVERAGE_ROWS if mode=="complete" else RAGGED_ROWS
+    size=next(b for b in buckets if b>=rows)
+    allowed=(size<=2*rows and size-rows<=DYNAMIC_SCRATCH_BLOCKS) if mode!="off" else 2*size<=3*rows
+    return size if allowed else None
 
 
-def ragged_bucket(rows,lengths,block_size):
-    """Opt-in, exact rows with padded context bucket and per-row masks."""
+def ragged_bucket(rows,lengths,block_size,*,coverage=True):
+    """Opt-in exact rows and logical context buckets. Small rows only for
+    explicitly extended pure-decode graph metadata, never mixed planning.
+    """
+    minimum=1 if coverage and coverage_mode()=="complete" else 16
     if (os.environ.get(RAGGED_FLAG,"0")!="1" or block_size!=16
-            or (rows not in RAGGED_ROWS and not (dynamic_rows_enabled() and 16<=rows<=256))
+            or (rows not in RAGGED_ROWS and not (dynamic_rows_enabled() and minimum<=rows<=256))
             or len(lengths)!=rows
             or not lengths or min(lengths)<2):
         return None
@@ -70,7 +86,7 @@ def block_graph_key(batch, *, dynamic=False):
         return None
     if meta.ragged:
         lengths=[s.past_length+1 for s in batch.segments]
-        width=ragged_bucket(rows,lengths,16)
+        width=ragged_bucket(rows,lengths,16,coverage=dynamic)
         if (width is None or any(s.start!=i or s.query_length!=1
                 or s.read_slots.numel()!=lengths[i] for i,s in enumerate(batch.segments))
                 or tuple(meta.table.shape)!=(rows,width//16)

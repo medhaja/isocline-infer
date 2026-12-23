@@ -48,7 +48,7 @@ def plan_mixed_direct(cache,items):
         return None
     # The ordinary ragged planner validates block geometry/ownership,
     # per-row append bounds, true decode semantics and padding limits.
-    plan=plan_ragged_direct(cache,items[:n])
+    plan=plan_ragged_direct(cache,items[:n],coverage=False)
     if plan is None:
         return None
     _,_,_,_,table,nb,_,lengths=plan
@@ -132,7 +132,7 @@ def plan_compact(cache, items, *, allow_block_table=False):
     return tokens,positions,writes,list(range(n)),tables,blocks,width
 
 
-def plan_ragged_direct(cache,items):
+def plan_ragged_direct(cache,items,*,coverage=True):
     """Trusted variable-length pure decode; pad block IDs with -1 only."""
     from isocline_infer.models.block_table_decode import ragged_bucket
     n=len(items)
@@ -140,7 +140,7 @@ def plan_ragged_direct(cache,items):
            or len(item.token_ids)!=1 for item in items):
         return None
     lengths=[item.state.length+1 for item in items]
-    width=ragged_bucket(n,lengths,cache.block_size)
+    width=ragged_bucket(n,lengths,cache.block_size,coverage=coverage)
     if width is None:
         return None
     nb=width//16
