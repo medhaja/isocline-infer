@@ -302,12 +302,17 @@ class BatchedDecodeGraphs:
             from isocline_infer.memory.paged_cache import PagedKVCache
             self.fused_metadata = type(cache) is PagedKVCache and cache.dtype == torch.float16
         from isocline_infer.models.block_table_decode import (
-            FLAG, GRAPH_FLAG, dynamic_rows_enabled, DYNAMIC_SCRATCH_BLOCKS)
+            FLAG, GRAPH_FLAG, dynamic_rows_enabled, DYNAMIC_SCRATCH_BLOCKS, DYNAMIC_EAGER_FLAG)
         self.block_table_graph = (self.high_concurrency and self.reuse_metadata
             and not self.fused_metadata and not self.padded
             and os.environ.get(FLAG,"0")=="1" and os.environ.get(GRAPH_FLAG,"0")=="1")
         self.dynamic_block_graph = (self.block_table_graph and dynamic_rows_enabled()
             and cache.block_size==16 and torch.cuda.get_device_capability(device)==(8,6))
+        self.dynamic_eager_fallback = (self.dynamic_block_graph
+            and os.environ.get(DYNAMIC_EAGER_FLAG,"0")=="1")
+        self.dynamic_eager_fallbacks = 0
+        self.dynamic_eager_real_rows = 0
+        self.dynamic_eager_padding_rows = 0
         self.block_scratch = self.block_scratch_blocks = None
         if self.dynamic_block_graph:
             # Offset zero is the only valid token in each dummy block.
@@ -369,6 +374,10 @@ class BatchedDecodeGraphs:
             "high_concurrency_enabled": self.high_concurrency,
             "block_table_graph_enabled": self.block_table_graph,
             "dynamic_block_graph_enabled": self.dynamic_block_graph,
+            "dynamic_eager_fallback_enabled": self.dynamic_eager_fallback,
+            "dynamic_eager_fallbacks": self.dynamic_eager_fallbacks,
+            "dynamic_eager_real_rows": self.dynamic_eager_real_rows,
+            "dynamic_eager_padding_rows": self.dynamic_eager_padding_rows,
             "dynamic_scratch_rows": (0 if self.block_scratch is None else self.block_scratch.numel()),
             "block_table_graph_replays": self.block_graph_replays,
             "block_table_graph_updates": self.block_graph_updates,
@@ -499,7 +508,18 @@ class BatchedDecodeGraphs:
         label = self._key_label(key)
         if key not in self.entries and len(self.entries) >= self.max_graphs:
             self.registry_misses[label] += 1
-            return self._fallback("registry_full")
+            self._fallback("registry_full")
+            if dynamic_block and getattr(self,"dynamic_eager_fallback",False):
+                # Keep the admitted bucket's GEMM geometry even when capture
+                # capacity is exhausted. No graph or persistent entry is created.
+                entry=self._new_block_entry(batch,key[0])
+                entry.greedy=greedy
+                result=self._forward(entry)[:batch.num_tokens].clone()
+                self.dynamic_eager_fallbacks+=1
+                self.dynamic_eager_real_rows+=batch.num_tokens
+                self.dynamic_eager_padding_rows+=key[0]-batch.num_tokens
+                return result
+            return None
         real_count = batch.num_tokens
         entry = self.entries.get(key)
         reused = self.reuse_metadata and entry is not None

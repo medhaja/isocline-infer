@@ -132,7 +132,8 @@ class GPU(unittest.TestCase):
                    ISOCLINE_INFER_REUSE_GRAPH_METADATA="1",
                    ISOCLINE_INFER_BLOCK_TABLE_GQA="1",ISOCLINE_INFER_BLOCK_TABLE_GQA_GRAPH="1",
                    ISOCLINE_INFER_PADDED_GRAPH="0",ISOCLINE_INFER_FUSED_GRAPH_METADATA="0",
-                   ISOCLINE_INFER_MAX_DECODE_GRAPHS="4",ISOCLINE_INFER_ATTENTION_PRECISION="legacy")
+                   ISOCLINE_INFER_MAX_DECODE_GRAPHS="4",ISOCLINE_INFER_ATTENTION_PRECISION="legacy",
+                   ISOCLINE_INFER_EXPERIMENTAL_DYNAMIC_EAGER_FALLBACK="1")
         with torch.inference_mode(),patch.dict("os.environ",flags):
             torch.manual_seed(76)
             cfg=SimpleNamespace(num_hidden_layers=1,num_key_value_heads=2,head_dim=64)
@@ -175,3 +176,28 @@ class GPU(unittest.TestCase):
             batch,_=build_ragged_direct(Cache(),items_for(range(17)),"cuda")
             self.assertIsNone(registry.try_forward(batch,greedy=True))
             self.assertEqual(registry.stats()["fallback_reasons"]["block_graph_ineligible"],1)
+            # Compare graph and registry-full fallback on identical bucket
+            # shape, then check that no captured entry or dummy output escapes.
+            order=active_order(32,3)
+            batch,_=build_ragged_direct(Cache(),items_for(order,3),"cuda")
+            expected_full=registry.try_forward(batch,greedy=False)
+            expected_greedy=registry.try_forward(batch,greedy=True)
+            keys=cache.keys[:,:cache.num_blocks].clone()
+            values=cache.values[:,:cache.num_blocks].clone()
+            torch.cuda.synchronize()
+            registry.entries.clear()
+            registry.max_graphs=0
+            for greedy,expected in ((False,expected_full),(True,expected_greedy)):
+                actual=registry.try_forward(batch,greedy=greedy)
+                self.assertTrue(torch.equal(expected,actual))
+                self.assertTrue(torch.equal(keys,cache.keys[:,:cache.num_blocks]))
+                self.assertTrue(torch.equal(values,cache.values[:,:cache.num_blocks]))
+            stats=registry.stats()
+            self.assertEqual(stats["dynamic_eager_fallbacks"],2)
+            self.assertEqual(stats["dynamic_eager_real_rows"],2*len(order))
+            self.assertEqual(stats["dynamic_eager_padding_rows"],2*(32-len(order)))
+            self.assertEqual(stats["registry_size"],0)
+            self.assertEqual(stats["captures"],2)
+            registry.dynamic_eager_fallback=False
+            self.assertIsNone(registry.try_forward(batch,greedy=True))
+

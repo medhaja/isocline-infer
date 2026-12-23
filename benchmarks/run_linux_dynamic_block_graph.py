@@ -4,6 +4,7 @@ Pause/resume and reorder requests deterministically, with no scheduler/HTTP clai
 Compare gathered eager, exact-real-row direct eager and bucketed direct graphs.
 """
 import gc
+import hashlib
 import json
 import math
 import os
@@ -16,7 +17,7 @@ from benchmarks.run_linux_scaling_preflight import pool_blocks,budget,KV_BYTES,M
 from benchmarks.run_linux_ragged_block_graph import (
     PROFILES,main as ragged_main,seed_ragged,timed_decode,row_order,source_contexts)
 from isocline_infer.models.block_table_decode import (
-    FLAG,GRAPH_FLAG,RAGGED_FLAG,DYNAMIC_FLAG,DYNAMIC_SCRATCH_BLOCKS)
+    FLAG,GRAPH_FLAG,RAGGED_FLAG,DYNAMIC_FLAG,DYNAMIC_SCRATCH_BLOCKS,DYNAMIC_EAGER_FLAG)
 
 
 def active_order(b,step):
@@ -67,7 +68,38 @@ def memory_budget(b,c,free,graph):
     return mem
 
 
-def run_arm(torch,model,rows,b,c,a,profile,contexts):
+def logit_fingerprint(logits,order):
+    if logits.ndim!=2 or logits.shape[0]!=len(order):
+        raise ValueError("Unexpected full-logit shape")
+    host=logits.detach().cpu().contiguous()
+    return dict(order=list(order),shape=list(host.shape),dtype=str(host.dtype),
+                sha256=hashlib.sha256(host.numpy().tobytes()).hexdigest(),
+                tokens=host.argmax(-1).tolist())
+
+
+def matched_eager_proof(stats,b,steps):
+    counts=[len(active_order(b,s)) for s in range(steps+1)]
+    return (stats.get("dynamic_eager_fallback_enabled") is True
+            and stats.get("dynamic_eager_fallbacks")==len(counts)
+            and stats.get("dynamic_eager_real_rows")==sum(counts)
+            and stats.get("dynamic_eager_padding_rows")==sum(b-n for n in counts)
+            and stats.get("captures")==0 and stats.get("replays")==0
+            and stats.get("registry_size")==0
+            and stats.get("fallback_reasons",{}).get("registry_full")==len(counts))
+
+
+def full_graph_proof(stats,b,c,steps):
+    counts=[len(active_order(b,s)) for s in range(steps+1)]
+    return (stats.get("captures")==1 and stats.get("replays")==len(counts)
+            and stats.get("greedy_replays")==0
+            and stats.get("block_table_graph_replays")==len(counts)
+            and stats.get("block_table_graph_updates")==len(counts)-1
+            and stats.get("padding_rows")==sum(b-n for n in counts)
+            and stats.get("real_rows")==sum(counts)
+            and set(stats.get("keys",[]))=={f"{b}x{c}:dynamic:block"})
+
+
+def run_arm(torch,model,rows,b,c,a,profile,contexts,*,full_diagnostic=False):
     from isocline_infer.engine.batch import BatchItem
     from isocline_infer.engine.batch_executor import BatchedModelExecutor
     from benchmarks.run_linux_g32_mlp_model import release
@@ -75,13 +107,19 @@ def run_arm(torch,model,rows,b,c,a,profile,contexts):
     from isocline_infer.models import w8a8_model,chunked_decode
     direct=profile!="reference"
     graph=profile=="direct_graph"
-    os.environ.update({FLAG:str(int(direct)),GRAPH_FLAG:str(int(graph)),
-        RAGGED_FLAG:"1",DYNAMIC_FLAG:"1","ISOCLINE_INFER_BATCHED_GRAPH":str(int(graph)),
-        "ISOCLINE_INFER_HIGH_CONCURRENCY_GRAPH":str(int(graph))})
+    matched=profile=="matched_eager"
+    registry=graph or matched
+    if profile not in (*PROFILES,"matched_eager") or (full_diagnostic and not registry):
+        raise ValueError("Unsupported dynamic arm")
+    os.environ.update({FLAG:str(int(direct)),GRAPH_FLAG:str(int(registry)),
+        RAGGED_FLAG:"1",DYNAMIC_FLAG:"1",DYNAMIC_EAGER_FLAG:str(int(matched)),
+        "ISOCLINE_INFER_BATCHED_GRAPH":str(int(registry)),
+        "ISOCLINE_INFER_HIGH_CONCURRENCY_GRAPH":str(int(registry)),
+        "ISOCLINE_INFER_MAX_DECODE_GRAPHS":"0" if matched else "4"})
     torch.cuda.empty_cache()
     free,_=torch.cuda.mem_get_info()
-    mem=memory_budget(b,c,free,graph)
-    result=dict(profile=profile,direct=direct,graph=graph,source_contexts=contexts,
+    mem=memory_budget(b,c,free,registry)
+    result=dict(profile=profile,direct=direct,graph=graph,matched_eager=matched,full_diagnostic=full_diagnostic,source_contexts=contexts,
                 memory_budget=mem,gpu_before=gpu_snapshot())
     if not mem["admitted"]:
         result["status"]="skipped_memory_budget"
@@ -94,12 +132,12 @@ def run_arm(torch,model,rows,b,c,a,profile,contexts):
         torch.cuda.reset_peak_memory_stats()
         w8a8_model.reset_stats();chunked_decode.reset_stats()
         ex=BatchedModelExecutor(model,num_blocks=pool_blocks(b,c),block_size=16)
-        if ex.block_table_decode!=direct or bool(ex.decode_graphs)!=graph:
+        if ex.block_table_decode!=direct or bool(ex.decode_graphs)!=registry:
             raise RuntimeError("Unexpected dynamic eligibility")
-        if graph and not ex.decode_graphs.dynamic_block_graph:
+        if registry and not ex.decode_graphs.dynamic_block_graph:
             raise RuntimeError("Dynamic graph unavailable")
         states=seed_ragged(torch,ex,rows,b,histories)
-        if ex.block_table_builds or (graph and ex.decode_graphs.stats()["captures"]):
+        if ex.block_table_builds or (registry and ex.decode_graphs.stats()["captures"]):
             raise RuntimeError("Decode path activated during prefill")
         expected_lengths=[histories[i%len(rows)] for i in range(b)]
 
@@ -120,32 +158,48 @@ def run_arm(torch,model,rows,b,c,a,profile,contexts):
         advance(order)
         if logits.shape!=(b,model.config.vocab_size) or not bool(torch.isfinite(logits).all()):
             raise RuntimeError("Invalid dynamic full-logit probe")
-        probe=logits.detach().cpu()
+        fingerprints=[logit_fingerprint(logits,order)] if full_diagnostic else []
+        probe=logits.detach().cpu() if not full_diagnostic else None
         del logits
         times,greedy,timed_rows=[],[],0
         for step in range(1,a.warmup+a.steps+1):
             order=active_order(b,step)
-            out,elapsed=timed_decode(torch,ex,inputs(order))
-            advance(order)
-            if out.shape!=(len(order),) or not math.isfinite(elapsed) or elapsed<=0:
-                raise RuntimeError("Invalid dynamic greedy output")
-            greedy.append(dict(order=order,tokens=out.detach().cpu().tolist()))
-            if step>a.warmup:
-                times.append(elapsed*1000)
-                timed_rows+=len(order)
+            if full_diagnostic:
+                out=ex.execute_batch(inputs(order),greedy=False)
+                advance(order)
+                if not bool(torch.isfinite(out).all()):
+                    raise RuntimeError("Nonfinite dynamic logits")
+                f=logit_fingerprint(out,order)
+                fingerprints.append(f)
+                greedy.append(dict(order=order,tokens=f["tokens"]))
+            else:
+                out,elapsed=timed_decode(torch,ex,inputs(order))
+                advance(order)
+                if out.shape!=(len(order),) or not math.isfinite(elapsed) or elapsed<=0:
+                    raise RuntimeError("Invalid dynamic greedy output")
+                greedy.append(dict(order=order,tokens=out.detach().cpu().tolist()))
+                if step>a.warmup:
+                    times.append(elapsed*1000)
+                    timed_rows+=len(order)
+            del out
         expected=1+a.warmup+a.steps
         if ex.block_table_builds!=(expected if direct else 0) or w8a8_model.stats():
             raise RuntimeError("Unexpected direct or W8A8 execution costs")
-        gs=ex.decode_graphs.stats() if graph else None
-        if graph and not graph_proof(gs,b,c,a.warmup+a.steps):
+        gs=ex.decode_graphs.stats() if registry else None
+        if graph and not (full_graph_proof if full_diagnostic else graph_proof)(gs,b,c,a.warmup+a.steps):
             raise RuntimeError(f"Unexpected dynamic graph proof: {gs}")
-        result.update(status="ok",executor_output_tps=timed_rows*1000/sum(times),
-                      timed_real_rows=timed_rows,median_ms=statistics.median(times),
-                      samples_ms=times,greedy=greedy,graph_stats=gs,
+        if matched and not matched_eager_proof(gs,b,a.warmup+a.steps):
+            raise RuntimeError(f"Unexpected padded eager proof: {gs}")
+        result.update(status="ok",greedy=greedy,graph_stats=gs,
                       block_table_builds=ex.block_table_builds,
                       metadata=ex.memory_stats()["packed_batch_metadata"],
                       peak_allocated_mib=torch.cuda.max_memory_allocated()/MIB,
                       peak_reserved_mib=torch.cuda.max_memory_reserved()/MIB,gpu_after=gpu_snapshot())
+        if full_diagnostic:
+            result["fingerprints"]=fingerprints
+        else:
+            result.update(executor_output_tps=timed_rows*1000/sum(times),timed_real_rows=timed_rows,
+                          median_ms=statistics.median(times),samples_ms=times)
         return result,probe
     finally:
         if ex is not None:

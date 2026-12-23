@@ -41,3 +41,49 @@ and ineligible graph fallback. No GPU or PyTorch available in the
 authoring environment; owner validation remains required.
 The benchmark is not request arrival/departure, an HTTP serving
 measurement, or a comparison against vLLM/SGLang.
+
+## Owner results (2026-12-23, 1424010)
+
+34 tests passed. All five dynamic cases completed two sweeps with two
+captures, 15 replays, 12 padded replays and 13 metadata refreshes in each.
+Direct graph TPS ranges: 3920–3947 (C32/256), 7268–7368 (C64/256),
+9127–9132 (C128/256), 11336–11412 (C256/256), 8130–8133 (C128/512).
+Gathered-control greedy mismatches per sweep: 0, 2, 2, 30, 0 respectively.
+Compared to exact-real-row direct eager: 1, 1, 11, 9, 0 respectively.
+Only C128/512 passed all experimental gates. These are fixed-teacher
+executor TPS; not serving TPS or a vLLM comparison.
+
+The first exact-row direct eager sweep had three 260–415 ms measured
+steps, vs 16–22 ms steady state; consistent with cold shape-specialized
+compilation but not directly profiled. Its timing gate failed stability
+for every case. Do not use those cold ratios as graph speedups.
+
+## Bucket-consistent eager fallback and matched-shape qualification
+
+A separate default-off flag, ISOCLINE_INFER_EXPERIMENTAL_DYNAMIC_EAGER_FALLBACK,
+allows a registry-full, otherwise eligible dynamic block batch to use
+the exact same padded GEMM/attention geometry as its graph bucket. This
+uses temporary graph-style input metadata and the already reserved
+scratch blocks, then returns only real output rows. No graph capture,
+persistent eager entry or additional KV allocation. Ineligible shapes
+and disabled flags keep the previous behavior. The fallback counter
+still counts non-graph executions; new dedicated counters separately
+report padded eager rows and calls. It does not promise bitwise equality
+across different row buckets or against gathered reference.
+
+Run benchmarks.run_linux_dynamic_graph_parity. First discard one complete
+exact-row teacher trace to prime every shape in the subsequent timed
+trace, then time four arms in both orders: gathered eager, exact direct
+eager, matched padded eager (registry capacity zero), dynamic graph.
+Compare speed separately against each control. Run a separate full-logit
+trace for matched eager and graph, storing a SHA-256 for all real
+FP16 logits at every step, plus top1 IDs. Confirm full/greedy consistency
+and capture/fallback counters. Any differing hash fails the bitwise
+matched-shape gate, even if top1 matches. The original gathered and
+exact-real-row greedy gates still apply. This does not constitute
+production qualification; GPU tests and benchmark remain pending.
+
+The matched eager timings include temporary metadata setup; graph
+timings include static metadata updates and output cloning. This is a
+comparison of complete executor paths, not a pure CUDA launch-overhead
+measurement. Do not silently discard outliers from measured sweeps.
