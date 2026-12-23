@@ -238,6 +238,36 @@ def update_block_graph_metadata(entry, batch):
     dst.lengths.copy_(src.lengths)
 
 
+@torch.inference_mode()
+def update_dynamic_block_graph_metadata(entry,batch,scratch,scratch_blocks):
+    """Refresh rows in place; every dummy owns one reserved physical block."""
+    from isocline_infer.models.block_table_decode import BlockTableDecode
+    src,dst=batch.block_decode_metadata,entry.block_metadata
+    n,size=batch.num_tokens,entry.batch.num_tokens
+    extra=size-n
+    if (not isinstance(src,BlockTableDecode) or not isinstance(dst,BlockTableDecode)
+            or not src.ragged or not dst.ragged or not 0<n<=size
+            or src.table.shape!=(n,dst.table.shape[1]) or dst.table.shape[0]!=size
+            or src.lengths.shape!=(n,) or dst.lengths.shape!=(size,)
+            or extra>scratch.numel() or extra>scratch_blocks.numel()):
+        raise ValueError("Invalid dynamic direct graph metadata")
+    static=entry.batch
+    static.input_ids[:,:n].copy_(batch.input_ids)
+    static.positions[:n].copy_(batch.positions)
+    static.write_slots[:n].copy_(batch.write_slots)
+    dst.table[:n].copy_(src.table)
+    dst.lengths[:n].copy_(src.lengths)
+    # Static last_indices = arange(size) for trusted pure decode. The real
+    # output prefix is returned; dummy tokens/positions remain internal.
+    if extra:
+        static.input_ids[:,n:].zero_()
+        static.positions[n:].zero_()
+        static.write_slots[n:].copy_(scratch[:extra])
+        dst.table[n:].fill_(-1)
+        dst.table[n:,0].copy_(scratch_blocks[:extra])
+        dst.lengths[n:].fill_(1)
+
+
 class BatchedDecodeGraphs:
     def __init__(self, model, cache, device):
         self.model = model
@@ -271,10 +301,20 @@ class BatchedDecodeGraphs:
         if self.fused_metadata:
             from isocline_infer.memory.paged_cache import PagedKVCache
             self.fused_metadata = type(cache) is PagedKVCache and cache.dtype == torch.float16
-        from isocline_infer.models.block_table_decode import FLAG, GRAPH_FLAG
+        from isocline_infer.models.block_table_decode import (
+            FLAG, GRAPH_FLAG, dynamic_rows_enabled, DYNAMIC_SCRATCH_BLOCKS)
         self.block_table_graph = (self.high_concurrency and self.reuse_metadata
             and not self.fused_metadata and not self.padded
             and os.environ.get(FLAG,"0")=="1" and os.environ.get(GRAPH_FLAG,"0")=="1")
+        self.dynamic_block_graph = (self.block_table_graph and dynamic_rows_enabled()
+            and cache.block_size==16 and torch.cuda.get_device_capability(device)==(8,6))
+        self.block_scratch = self.block_scratch_blocks = None
+        if self.dynamic_block_graph:
+            # Offset zero is the only valid token in each dummy block.
+            # Reserve before requests so the allocator never sees these IDs.
+            slots=cache.reserve_graph_scratch(DYNAMIC_SCRATCH_BLOCKS*16)
+            self.block_scratch=slots[::16].contiguous()
+            self.block_scratch_blocks=self.block_scratch//16
         self.block_graph_replays = 0
         self.block_graph_updates = 0
         self.fused_metadata_updates = 0
@@ -328,6 +368,8 @@ class BatchedDecodeGraphs:
             "registry_capacity": self.max_graphs,
             "high_concurrency_enabled": self.high_concurrency,
             "block_table_graph_enabled": self.block_table_graph,
+            "dynamic_block_graph_enabled": self.dynamic_block_graph,
+            "dynamic_scratch_rows": (0 if self.block_scratch is None else self.block_scratch.numel()),
             "block_table_graph_replays": self.block_graph_replays,
             "block_table_graph_updates": self.block_graph_updates,
             "registry_size": len(self.entries),
@@ -355,6 +397,7 @@ class BatchedDecodeGraphs:
     def _key_label(key):
         return (f"{key[0]}x{key[1]}" + (":greedy" if True in key[2:] else "")
                 + (":w8a8" if "w8a8" in key[2:] else "")
+                + (":dynamic" if "dynamic" in key[2:] else "")
                 + (":block" if "block" in key[2:] else ""))
 
     def _new_entry(self, batch, slots, valid):
@@ -372,11 +415,20 @@ class BatchedDecodeGraphs:
             entry.row_indices = torch.arange(valid.shape[0], device=slots.device, dtype=torch.long)
         return entry
 
-    def _new_block_entry(self, batch):
+    def _new_block_entry(self, batch, size=None):
         from isocline_infer.models.block_table_decode import BlockTableDecode
+        src = batch.block_decode_metadata
+        if size is not None:
+            static=PackedBatch(batch.input_ids.new_empty((1,size)),
+                batch.positions.new_empty(size),batch.write_slots.new_empty(size),
+                torch.arange(size,device=batch.input_ids.device,dtype=torch.long),[])
+            meta=BlockTableDecode(src.table.new_empty((size,src.table.shape[1])),
+                                  src.lengths.new_empty(size),ragged=True)
+            entry=GraphEntry(static,None,None,block_metadata=meta)
+            update_dynamic_block_graph_metadata(entry,batch,self.block_scratch,self.block_scratch_blocks)
+            return entry
         static = PackedBatch(batch.input_ids.clone(), batch.positions.clone(),
                              batch.write_slots.clone(), batch.last_indices.clone(), [])
-        src = batch.block_decode_metadata
         return GraphEntry(static, None, None,
                           block_metadata=BlockTableDecode(src.table.clone(),src.lengths.clone(),ragged=src.ragged))
 
@@ -417,11 +469,12 @@ class BatchedDecodeGraphs:
     def try_forward(self, batch, *, greedy=False, decode_only=False):
         start = time.perf_counter() if self.profile else 0.0
         block = getattr(batch,"block_decode_metadata",None) is not None
+        dynamic_block = block and getattr(self,"dynamic_block_graph",False) and batch.block_decode_metadata.ragged
         if block:
             from isocline_infer.models.block_table_decode import block_graph_key
             # A direct batch must not silently switch to gathered attention.
             # Registry misses or incompatible graph settings return direct eager.
-            key = block_graph_key(batch) if self.block_table_graph else None
+            key = block_graph_key(batch,dynamic=dynamic_block) if self.block_table_graph else None
             if key is None:
                 return self._fallback("block_graph_ineligible")
         else:
@@ -435,7 +488,7 @@ class BatchedDecodeGraphs:
         if greedy:
             key = (*key, True)
         if block:
-            key = (*key, "block")
+            key = (*key,"dynamic","block") if dynamic_block else (*key,"block")
         native = False
         widths = getattr(self.model,"w8a8_decode_graph_widths",None)
         if widths and not block:
@@ -452,7 +505,10 @@ class BatchedDecodeGraphs:
         reused = self.reuse_metadata and entry is not None
         if block:
             if reused:
-                update_block_graph_metadata(entry,batch)
+                if dynamic_block:
+                    update_dynamic_block_graph_metadata(entry,batch,self.block_scratch,self.block_scratch_blocks)
+                else:
+                    update_block_graph_metadata(entry,batch)
                 self.block_graph_updates += 1
                 self.metadata_reuse_updates += 1
         elif reused:
@@ -466,7 +522,8 @@ class BatchedDecodeGraphs:
             self.timing_ms["metadata"] += (time.perf_counter() - start) * 1000
         if entry is None:
             before = self._memory_stats()
-            entry = self._new_block_entry(batch) if block else self._new_entry(batch, slots, valid)
+            entry = (self._new_block_entry(batch,key[0] if dynamic_block else None) if block
+                     else self._new_entry(batch, slots, valid))
             entry.greedy = greedy
             entry.native_w8a8 = native
             # Capture failures propagate: do not silently continue after a CUDA

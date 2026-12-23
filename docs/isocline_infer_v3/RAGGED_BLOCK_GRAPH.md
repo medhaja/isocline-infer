@@ -40,3 +40,15 @@ scheduler throughput claim. Real request turnover, mixed prefill,
 short/long ragged graph dispatch and end-to-end customer workloads
 remain separate qualification milestones. The flag is not a release
 profile setting. No production defaults modified.
+
+## Owner GPU evidence (2026-12-23)
+
+Six tests passed on RTX 3060 Laptop SM86. Both sweeps of all six
+fixed-row, ragged-context cases completed. The initial direct eager
+vs direct graph probe was bitwise exact and greedy traces matched in
+all cases. Direct graph vs gathered control had zero greedy differences
+at C32/256, C128/512 and C256/512, with repeated speedups of about
+1.58x, 3.33x and 3.85x respectively. C64/256, C128/256 and C256/256
+had greedy differences in both sweeps; they are not quality-qualified.
+Peak synchronized executor TPS was 12660.37 (C256/256), not HTTP
+serving throughput. No promotion to default.

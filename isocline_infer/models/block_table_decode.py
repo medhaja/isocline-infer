@@ -9,6 +9,9 @@ WIDE_ROWS = (384, 512)
 RAGGED_FLAG = "ISOCLINE_INFER_EXPERIMENTAL_RAGGED_BLOCK_GRAPH"
 RAGGED_ROWS = (16, 32, 64, 128, 256)
 RAGGED_BUCKETS = (64, 128, 256, 512)
+DYNAMIC_FLAG = "ISOCLINE_INFER_EXPERIMENTAL_DYNAMIC_BLOCK_GRAPH"
+# 256 - ceil(256 / 1.5) = 85; reserve the next convenient bound.
+DYNAMIC_SCRATCH_BLOCKS = 128
 
 
 @dataclass(frozen=True)
@@ -29,10 +32,24 @@ def supported_geometry(rows, width, block_size):
             and width <= 256 and rows*width <= 131072)
 
 
+def dynamic_rows_enabled():
+    return (os.environ.get(RAGGED_FLAG,"0")=="1"
+            and os.environ.get(DYNAMIC_FLAG,"0")=="1")
+
+
+def dynamic_graph_bucket(rows):
+    """Bound extra query-row work to at most 50% of the real rows."""
+    if not dynamic_rows_enabled() or not 16<=rows<=256:
+        return None
+    size=next(b for b in RAGGED_ROWS if b>=rows)
+    return size if 2*size<=3*rows else None
+
+
 def ragged_bucket(rows,lengths,block_size):
     """Opt-in, exact rows with padded context bucket and per-row masks."""
     if (os.environ.get(RAGGED_FLAG,"0")!="1" or block_size!=16
-            or rows not in RAGGED_ROWS or len(lengths)!=rows
+            or (rows not in RAGGED_ROWS and not (dynamic_rows_enabled() and 16<=rows<=256))
+            or len(lengths)!=rows
             or not lengths or min(lengths)<2):
         return None
     width=next((w for w in RAGGED_BUCKETS if w>=max(lengths)),None)
@@ -41,8 +58,8 @@ def ragged_bucket(rows,lengths,block_size):
     return width
 
 
-def block_graph_key(batch):
-    """Exact rows and block count; never graph-pad the logical histories."""
+def block_graph_key(batch, *, dynamic=False):
+    """Exact or explicitly bucketed rows; retain the real logical lengths."""
     meta = getattr(batch, "block_decode_metadata", None)
     if not isinstance(meta, BlockTableDecode):
         return None
@@ -57,7 +74,10 @@ def block_graph_key(batch):
                 or tuple(meta.table.shape)!=(rows,width//16)
                 or tuple(meta.lengths.shape)!=(rows,)):
             return None
-        return rows,width
+        size=dynamic_graph_bucket(rows) if dynamic else rows
+        if size is None or size*width>131072:
+            return None
+        return size,width
     width = batch.segments[0].past_length + 1
     if (not supported_geometry(rows,width,16) or any(
             s.start != i or s.query_length != 1 or s.past_length+1 != width

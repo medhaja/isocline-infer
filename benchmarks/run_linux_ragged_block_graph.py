@@ -246,16 +246,19 @@ def run_case(torch,model,tok,b,c,a,report,persist):
     persist()
 
 
-def main():
-    p=argparse.ArgumentParser(description=__doc__)
+def main(*,case_runner=run_case,scope=__doc__,report_name="ragged_block_graph.json",
+         extra_settings=None,default_cases=None,min_batch=16):
+    p=argparse.ArgumentParser(description=scope)
     p.add_argument("--model-path",type=Path,required=True)
     p.add_argument("--output-dir",type=Path,required=True)
-    p.add_argument("--cases",nargs="+",default=["32:256","64:256","128:256","256:256","128:512","256:512"])
+    p.add_argument("--cases",nargs="+",default=default_cases or ["32:256","64:256","128:256","256:256","128:512","256:512"])
     p.add_argument("--sources",type=int,default=12)
     p.add_argument("--warmup",type=int,default=2)
     p.add_argument("--steps",type=int,default=12)
     a=p.parse_args()
     cases=parse_cases(a.cases)
+    if any(b<min_batch for b,_ in cases):
+        p.error(f"Minimum batch {min_batch}")
     if (a.output_dir.exists() or not 2<=a.sources<=12 or not 2<=a.warmup<=8
             or not 4<=a.steps or a.warmup+a.steps+1>16):
         p.error("Fresh output, 2..12 sources, 2..8 warmup, total steps+1 <=16")
@@ -277,6 +280,8 @@ def main():
         ISOCLINE_INFER_REUSE_GRAPH_METADATA="1",ISOCLINE_INFER_MAX_DECODE_GRAPHS="4",
         ISOCLINE_INFER_MAX_CONTEXT_PADDING_RATIO="2.0")
     settings.update({FLAG:"0",GRAPH_FLAG:"0",RAGGED_FLAG:"1"})
+    if extra_settings:
+        settings.update(extra_settings)
     env=clean_environment(os.environ,settings)
     os.environ.clear();os.environ.update(env)
     import torch
@@ -289,10 +294,10 @@ def main():
     if not torch.cuda.is_available() or torch.cuda.get_device_capability(0)!=(8,6):
         raise RuntimeError("SM86 CUDA required")
     a.output_dir.mkdir(parents=True)
-    q=dict(complete=False,scope=__doc__,runtime=runtime_probe(),model=str(a.model_path),
+    q=dict(complete=False,scope=scope,runtime=runtime_probe(),model=str(a.model_path),
            commit=subprocess.check_output(["git","rev-parse","HEAD"],cwd=ROOT,text=True).strip(),
            sources=a.sources,warmup=a.warmup,steps=a.steps,environment=settings,cases=[])
-    def persist():save(a.output_dir/"ragged_block_graph.json",q)
+    def persist():save(a.output_dir/report_name,q)
     persist()
     model=load_profile_model(torch,load_model,a.model_path)
     preload_cuda_extensions()
@@ -304,7 +309,7 @@ def main():
             for b,c in cases:
                 report={}
                 q["cases"].append(report);persist()
-                run_case(torch,model,tok,b,c,a,report,persist)
+                case_runner(torch,model,tok,b,c,a,report,persist)
             q["complete"]=True
     finally:
         persist()
