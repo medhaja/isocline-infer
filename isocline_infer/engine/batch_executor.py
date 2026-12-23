@@ -45,6 +45,7 @@ class BatchedModelExecutor(PrefixModelExecutor):
             self.cold_prefill_graphs = ColdPrefillGraphs(self.model,self.cache,self.device)
         self.graph_greedy = os.environ.get("ISOCLINE_INFER_GRAPH_GREEDY", "0") == "1"
         self.profile = os.environ.get("ISOCLINE_INFER_PROFILE", "0") == "1"
+        self.profile_log = self.profile
         from isocline_infer.memory.paged_cache import PagedKVCache
         self.packed_batch_metadata = (
             os.environ.get("ISOCLINE_INFER_PACKED_BATCH_METADATA", "0") == "1"
@@ -388,7 +389,11 @@ class BatchedModelExecutor(PrefixModelExecutor):
                 "sync_wait_ms": (sync_done-forward_done)*1000,
                 "commit_ms": (end-sync_done)*1000,
                 "executor_ms": (end-started)*1000,
+                "requests": len(items),
+                "tokens": batch.num_tokens,
             }
+
+        if profile and self.profile_log:
             print(
                 f"BATCH PROFILE | Requests={len(items)} | Tokens={batch.num_tokens} | "
                 f"Preflight={(preflight_done-started)*1000:.2f}ms | "

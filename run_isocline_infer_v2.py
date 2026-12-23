@@ -107,15 +107,15 @@ def clean_environment(base, overrides):
                and k.upper()!="CUDA_LAUNCH_BLOCKING"}, **overrides}
 
 
-def serve(p):
+def configure(p):
     e = clean_environment(os.environ,p["environment"])
     os.environ.clear()
     os.environ.update(e)
-    # All Isocline Infer and CUDA imports are intentionally after configuration.
+
+
+def profile_worker(p):
+    """Validate the GPU and return the worker class for this profile."""
     import torch
-    import uvicorn
-    from isocline_infer.server.config import ServerConfig
-    from isocline_infer.server.app import create_app
     from isocline_infer.server.worker import InferenceWorker
     from isocline_infer.models.int4_native_model import NativeInt4Linear
     from isocline_infer.models.quantization import Int8Linear
@@ -130,8 +130,6 @@ def serve(p):
     torch.set_num_threads(1)
     torch.set_num_interop_threads(1)
     torch.backends.cuda.matmul.allow_tf32=False
-    if sys.platform=="win32":
-        asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
     size, weight, kv, *_ = PROFILES[p["profile"]]
 
     class ProfileWorker(InferenceWorker):
@@ -155,8 +153,33 @@ def serve(p):
                 raise RuntimeError("Expected ordinary FP16 paged cache")
             print(f"V2 profile ready: {p['profile']}; INT4={n4}; INT8={len(i8)}; KV={kv}",flush=True)
 
+    return ProfileWorker
+
+
+def engine_main(p,connection):
+    """Entry point of the separate engine process."""
+    configure(p)
+    from isocline_infer.server.config import ServerConfig
+    from isocline_infer.server.engine_process import run_engine
+    run_engine(profile_worker(p)(ServerConfig(**p["config"])),connection)
+
+
+def serve(p):
+    configure(p)
+    # All Isocline Infer and CUDA imports are intentionally after configuration.
+    import uvicorn
+    from isocline_infer.server.config import ServerConfig
+    from isocline_infer.server.app import create_app
+    if sys.platform=="win32":
+        asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
+    if p.get("engine_process"):
+        # CUDA is only ever initialized in the engine process.
+        from isocline_infer.server.engine_process import EngineProcessWorker
+        factory=lambda cfg:EngineProcessWorker(cfg,engine_main,(p,))
+    else:
+        factory=profile_worker(p)
     cfg=ServerConfig(**p["config"])
-    uvicorn.run(create_app(cfg,worker_factory=ProfileWorker),host=cfg.host,port=cfg.port,
+    uvicorn.run(create_app(cfg,worker_factory=factory),host=cfg.host,port=cfg.port,
                 loop="asyncio",workers=1,access_log=False)
 
 
@@ -168,12 +191,14 @@ def main():
     parser.add_argument("--checkpoint",default="checkpoints/isocline_infer_v9/gptq_block")
     parser.add_argument("--port",type=int,default=8000)
     parser.add_argument("--startup-trace",action="store_true",help="Emit opt-in startup breadcrumbs")
+    parser.add_argument("--engine-process",action="store_true",help="Run the engine in its own process, apart from HTTP")
     parser.add_argument("--dry-run",action="store_true",help="Validate local assets and print settings without CUDA")
     a=parser.parse_args()
     try:
         p=plan(a.profile,a.model_path,a.dispatch,a.checkpoint,a.port)
     except (OSError,ValueError,KeyError,TypeError) as exc:
         parser.error(str(exc))
+    p["engine_process"]=a.engine_process
     if a.startup_trace:
         p["environment"]["ISOCLINE_INFER_STARTUP_TRACE"] = "1"
     print(json.dumps(p,indent=2),flush=True)

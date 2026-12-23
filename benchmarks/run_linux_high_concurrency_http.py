@@ -59,10 +59,11 @@ def replace_arg(cmd,flag,value):
     cmd[cmd.index(flag)+1]=str(value)
 
 
-def launch_command(engine,model,port,g,sglang_python=None,*,accumulation="off",flush_ms=0.):
+def launch_command(engine,model,port,g,sglang_python=None,*,accumulation="off",flush_ms=0.,engine_process=False,step_trace=None):
     if engine in ISO:
         extra=([] if accumulation=="off" else ["--fp16-accumulation",accumulation])+(
-            [] if not flush_ms else ["--stream-flush-ms",str(flush_ms)])
+            [] if not flush_ms else ["--stream-flush-ms",str(flush_ms)])+(["--engine-process"] if engine_process else [])+(
+            [] if step_trace is None else ["--step-trace",str(step_trace)])
         return [sys.executable,"-u","-m","benchmarks.run_linux_high_concurrency_http",
                 "--serve-profile",engine,"--model-path",str(model),"--port",str(port),
                 "--concurrency",str(g["concurrency"]),"--length",str(g["prompt_tokens"]),
@@ -126,7 +127,7 @@ def isocline_overrides(profile,g):
         ISOCLINE_INFER_EXPERIMENTAL_DECODE_ROPE="off")
 
 
-def serve_iso(profile,model,port,g,accumulation="off",flush_ms=0.):
+def serve_iso(profile,model,port,g,accumulation="off",flush_ms=0.,engine_process=False,step_trace=""):
     from run_isocline_infer_v2 import plan,serve
     p=plan("small-fp16",model_path=model,port=port)
     p["config"].update(num_blocks=g["blocks"],block_size=BLOCK,
@@ -137,7 +138,9 @@ def serve_iso(profile,model,port,g,accumulation="off",flush_ms=0.):
         enable_prefix_cache=False)
     p["environment"].update(isocline_overrides(profile,g))
     p["environment"].update(ISOCLINE_INFER_FP16_ACCUMULATION=accumulation,
-                            ISOCLINE_INFER_STREAM_FLUSH_MS=str(flush_ms))
+                            ISOCLINE_INFER_STREAM_FLUSH_MS=str(flush_ms),
+                            ISOCLINE_INFER_STEP_TRACE=step_trace or "")
+    p["engine_process"]=engine_process
     print(json.dumps(p,indent=2),flush=True)
     serve(p)
 
@@ -268,6 +271,8 @@ def main():
     p.add_argument("--fp16-accumulation",choices=("off","gate_up","attention","head","all"),default="off",
                    help="Isocline only; run the accumulation ablation for quality first")
     p.add_argument("--stream-flush-ms",type=float,default=0.,help="Isocline only; 0 writes every token")
+    p.add_argument("--engine-process",action="store_true",help="Isocline only; run the engine apart from HTTP")
+    p.add_argument("--step-trace",nargs="?",const="1",default="",help="Isocline only; time every engine step")
     p.add_argument("--serve-profile",choices=ISO,help=argparse.SUPPRESS)
     a=p.parse_args()
     if sys.platform!="linux":p.error("Linux only")
@@ -275,7 +280,7 @@ def main():
     if a.serve_profile:
         if len(a.concurrency)!=1:p.error("One server concurrency required")
         serve_iso(a.serve_profile,a.model_path,a.port,geometry(a.concurrency[0],a.length,a.cap),
-                  a.fp16_accumulation,a.stream_flush_ms)
+                  a.fp16_accumulation,a.stream_flush_ms,a.engine_process,a.step_trace)
         return
     try:
         g=check_options(a.concurrency,a.length,a.cap,a.requests,a.repeats,a.engines,a.sweeps)
@@ -311,7 +316,7 @@ def main():
     save(a.output_dir/"workload.json",manifest)
     meta=dict(complete=False,production_qualified=False,model=str(model),
         commit=subprocess.check_output(["git","rev-parse","HEAD"],cwd=ROOT,text=True).strip(),
-        geometry=g,fp16_accumulation=a.fp16_accumulation,stream_flush_ms=a.stream_flush_ms,workload_sha256=digest(manifest),runtimes=runtimes,sweeps=[])
+        geometry=g,fp16_accumulation=a.fp16_accumulation,stream_flush_ms=a.stream_flush_ms,engine_process=a.engine_process,workload_sha256=digest(manifest),runtimes=runtimes,sweeps=[])
     def persist():save(a.output_dir/"summary.json",meta)
     persist()
     for i in range(a.sweeps):
@@ -326,7 +331,8 @@ def main():
             try:
                 result=run_engine(engine,model,a.port,folder,manifest,a.startup_timeout,
                     launch_command=launch_command(engine,model,a.port,g,a.sglang_python,
-                        accumulation=a.fp16_accumulation,flush_ms=a.stream_flush_ms),
+                        accumulation=a.fp16_accumulation,flush_ms=a.stream_flush_ms,engine_process=a.engine_process,
+                        step_trace=(folder/"steps.jsonl").resolve() if a.step_trace else None),
                     launch_env=sgl_env if engine=="sglang" else env,
                     capacity_reader=sglang_capacity if engine=="sglang" else capture_capacity,
                     checkpoint=checkpoint_writer(a.port,folder/"case_metrics.json") if engine in ISO else None)

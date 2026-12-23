@@ -10,9 +10,13 @@ import triton
 import triton.language as tl
 
 
-@triton.jit
-def _block_gqa(Q,K,V,TABLE,LENS,Y,B:tl.constexpr,NB:tl.constexpr,CAP:tl.constexpr,
-               QH:tl.constexpr,QR:tl.constexpr,QD:tl.constexpr,T:tl.constexpr):
+# The row count changes on almost every prompt step. Keep it (and the head
+# stride derived from it) a runtime argument: as a constant it compiled a new
+# kernel, about 0.3 s, for each new row count in the middle of serving.
+# TABLE and LENS are views into packed metadata with varying alignment.
+@triton.jit(do_not_specialize=["B","QH64"],do_not_specialize_on_alignment=["TABLE","LENS"])
+def _block_gqa(Q,K,V,TABLE,LENS,Y,B,QH64,NB:tl.constexpr,CAP:tl.constexpr,
+               QR:tl.constexpr,QD:tl.constexpr,T:tl.constexpr):
     r=tl.program_id(0)
     h=tl.program_id(1)
     g=tl.arange(0,16)
@@ -23,7 +27,8 @@ def _block_gqa(Q,K,V,TABLE,LENS,Y,B:tl.constexpr,NB:tl.constexpr,CAP:tl.constexp
     block=tl.load(TABLE+r*NB+j//16,valid,other=0)
     safe=valid&(block>=0)&(block<CAP)
     slot=block*16+j%16
-    q=tl.load(Q+(h*7+g[:,None])*QH+r*QR+d[None,:]*QD,
+    # Head stride in units of 64 elements, so vector loads stay provably aligned.
+    q=tl.load(Q+(h*7+g[:,None])*QH64*64+r*QR+d[None,:]*QD,
               g[:,None]<7,other=0)
     k=tl.load(K+slot[None,:]*128+h*64+d[:,None],safe[None,:],other=0)
     x=tl.dot(q,k,out_dtype=tl.float32)
@@ -61,8 +66,10 @@ def block_table_gqa(q,k,v,table,lengths,*,warps=4):
             or torch.cuda.get_device_capability(q.device)!=(8,6)
             or torch.is_grad_enabled()):
         raise ValueError("Unsupported block-table GQA geometry or inference state")
+    if q.stride(1)%64:
+        raise ValueError("Unsupported query head stride")
     y=torch.empty((1,14,b,64),device=q.device,dtype=q.dtype)
-    _block_gqa[(b,2)](q,k,v,table,lengths,y,b,nb,k.shape[0],
-                      q.stride(1),q.stride(2),q.stride(3),
+    _block_gqa[(b,2)](q,k,v,table,lengths,y,b,q.stride(1)//64,nb,k.shape[0],
+                      q.stride(2),q.stride(3),
                       max(16,triton.next_power_of_2(nb*16)),num_warps=warps)
     return y

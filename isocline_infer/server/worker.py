@@ -28,7 +28,7 @@ from isocline_infer.engine.scheduler_config import (
 from isocline_infer.engine.request import InferenceRequest
 
 from isocline_infer.server.config import ServerConfig
-from isocline_infer.server import idle_coalesce
+from isocline_infer.server import idle_coalesce, step_trace
 from isocline_infer.models import fp16_accumulation
 
 from isocline_infer.server.protocol import (
@@ -556,6 +556,13 @@ class InferenceWorker:
 
             self._initialize()
 
+            trace = step_trace.from_env()
+
+            if trace is not None:
+
+                # Collect the executor's phase timings without printing them.
+                self.executor.profile = True
+
             self._update_snapshot()
 
             snapshot_at = time.perf_counter()
@@ -655,6 +662,8 @@ class InferenceWorker:
                 if not active:
 
                     self._update_snapshot()
+
+                    self._step_end()
 
                     continue
 
@@ -833,11 +842,25 @@ class InferenceWorker:
 
                     snapshot_at = now
 
+                self._step_end()
+
+                if trace is not None:
+
+                    trace.record(
+                        step_start,
+                        step_start + elapsed,
+                        self.executor.last_profile,
+                        len(events),
+                        idle=not active
+                    )
+
             # Graceful shutdown.
 
             self.executor.clear_prefix_cache()
 
             self._update_snapshot()
+
+            self._step_end()
 
             print(
                 "Inference worker stopped.",
@@ -873,6 +896,9 @@ class InferenceWorker:
                         "worker_failed"
                     )
                 )
+
+    def _step_end(self):
+        """Hook for a worker that runs in its own process."""
 
     def _update_snapshot(self):
 

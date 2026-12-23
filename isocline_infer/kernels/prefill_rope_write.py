@@ -9,7 +9,7 @@ import triton
 import triton.language as tl
 
 
-@triton.jit(do_not_specialize=["T"])
+@triton.jit(do_not_specialize=["T"],do_not_specialize_on_alignment=["SLOTS"])
 def _rope_write(Q,K,V,C,S,SLOTS,QOUT,KC,VC,T,CAP:tl.constexpr,BLOCK:tl.constexpr):
     i=tl.program_id(0)*BLOCK+tl.arange(0,BLOCK)
     token=i//1024

@@ -11,7 +11,8 @@ import triton
 import triton.language as tl
 
 
-@triton.jit(do_not_specialize=["ROWS"])
+# Metadata views have varying alignment; do not compile a kernel per alignment.
+@triton.jit(do_not_specialize=["ROWS"],do_not_specialize_on_alignment=["TABLE","DESC","TILES"])
 def _prefill(Q,K,V,TABLE,DESC,TILES,Y,ROWS,NB:tl.constexpr,CAP:tl.constexpr,
              W:tl.constexpr):
     tile=tl.program_id(0)
