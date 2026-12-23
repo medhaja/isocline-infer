@@ -617,13 +617,17 @@ class Attention(nn.Module):
                                                 cache,layer_idx,mixed))
 
             direct_prefill=getattr(batch,"mixed_prefill_metadata",None)
+            prefill_start=len(batch.segments)
             if direct_prefill is not None:
-                if (mixed is None or direct_prefill.tokens!=num_tokens-prefix_rows
-                        or direct_prefill.descriptors.shape[0]!=len(batch.segments)-prefix_rows):
+                prefill_start=len(batch.segments)-direct_prefill.descriptors.shape[0]
+                if (not 0<=prefill_start<len(batch.segments)
+                        or (mixed is not None and prefix_rows!=prefill_start)
+                        or (mixed is None and os.environ.get(
+                            "ISOCLINE_INFER_EXPERIMENTAL_EXTENDED_PREFILL","0")!="1")
+                        or direct_prefill.tokens!=num_tokens-prefill_start
+                        or any(s.start!=i or s.query_length!=1 or s.past_length<=0
+                               for i,s in enumerate(batch.segments[:prefill_start]))):
                     raise ValueError("Invalid direct prefill suffix")
-                from isocline_infer.kernels.mixed_prefill_gqa import mixed_prefill_gqa
-                outputs.append(mixed_prefill_gqa(q[:,:,prefix_rows:,:].contiguous(),
-                    cache.keys[layer_idx],cache.values[layer_idx],direct_prefill))
 
             # Coalesce adjacent equal-length cold requests only. The
             # experimental route never changes historical KV attention.
@@ -635,7 +639,12 @@ class Attention(nn.Module):
                 eligible = False
             groups = (runs(batch.segments, num_tokens) if eligible else
                       ((i, i+1, None) for i in range(len(batch.segments))))
-            for first, last, width in (() if direct_prefill is not None else groups):
+            if direct_prefill is not None:
+                # The small non-native decode prefix must still use the
+                # original independent per-request attention; its output
+                # precedes the tiled prefill suffix.
+                groups=((i,i+1,None) for i in range(prefix_rows,prefill_start))
+            for first, last, width in groups:
                 if first<prefix_rows:
                     if last>prefix_rows:
                         raise ValueError("Prefill group overlaps mixed decode prefix")
@@ -682,6 +691,11 @@ class Attention(nn.Module):
                     )
 
                 outputs.append(result)
+
+            if direct_prefill is not None:
+                from isocline_infer.kernels.mixed_prefill_gqa import mixed_prefill_gqa
+                outputs.append(mixed_prefill_gqa(q[:,:,prefill_start:,:].contiguous(),
+                    cache.keys[layer_idx],cache.values[layer_idx],direct_prefill))
 
             output = torch.cat(
                 outputs,

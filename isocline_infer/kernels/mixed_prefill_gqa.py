@@ -51,7 +51,7 @@ def mixed_prefill_gqa(q,k,v,meta):
         raise ValueError("Invalid prefill table")
     n,nb=table.shape
     rows=meta.tokens
-    if (not 1<=rows<=2048 or not 1<=n<=rows or nb not in (4,8,16,32)
+    if (not 1<=rows<=4096 or not 1<=n<=rows or nb not in (4,8,16,32)
             or desc.shape!=(n,3) or tiles.ndim!=2 or tiles.shape[1]!=2
             or not n<=tiles.shape[0]<=rows
             or q.shape!=(1,14,rows,64) or not q.is_contiguous()
