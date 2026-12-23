@@ -29,7 +29,7 @@ from isocline_infer.engine.request import InferenceRequest
 
 from isocline_infer.server.config import ServerConfig
 from isocline_infer.server import idle_coalesce, step_trace
-from isocline_infer.models import fp16_accumulation
+from isocline_infer.models import fp16_accumulation, int8_gate_up
 
 from isocline_infer.server.protocol import (
     RequestHandle,
@@ -196,10 +196,16 @@ class InferenceWorker:
 
         startup_event("worker.load_model.end")
         self.model.eval()
-        fp16_accumulation.install(self.model, fp16_accumulation.from_env())
         startup_event("worker.preload.begin")
         preload_cuda_extensions()
         startup_event("worker.preload.end")
+
+        # Calibrate and quantize with ordinary FP16 arithmetic, then switch
+        # the remaining projections. Both precede CUDA Graph capture.
+        if int8_gate_up.enabled():
+            int8_gate_up.install(self.model, self.config.model_path)
+
+        fp16_accumulation.install(self.model, fp16_accumulation.from_env())
 
         startup_event("worker.tokenizer.begin")
         self.tokenizer = Tokenizer(

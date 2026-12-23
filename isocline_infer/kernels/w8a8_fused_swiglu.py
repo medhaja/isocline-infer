@@ -10,7 +10,8 @@ import triton.language as tl
 from isocline_infer.kernels.w8a8_triton import quantize_activations
 
 
-@triton.jit
+# One kernel for every row count.
+@triton.jit(do_not_specialize=["M"])
 def _fused(A,W,AS,WS,Y,M,K:tl.constexpr,I:tl.constexpr,
            BM:tl.constexpr,BN:tl.constexpr,BK:tl.constexpr,GROUP_M:tl.constexpr):
     pid=tl.program_id(0)

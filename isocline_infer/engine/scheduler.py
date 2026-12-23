@@ -252,11 +252,18 @@ class ContinuousBatchingScheduler:
 
                 continue
 
-            start = request.computed_length
+            if request.is_decode:
 
-            tokens = request.known_tokens[
-                start:start + count
-            ]
+                # Exactly one token is pending: the last one generated.
+                tokens = request.output_tokens[-1:]
+
+            else:
+
+                start = request.computed_length
+
+                tokens = request.known_tokens[
+                    start:start + count
+                ]
 
             items.append(
                 BatchItem(request.state, tokens, is_decode=request.is_decode)

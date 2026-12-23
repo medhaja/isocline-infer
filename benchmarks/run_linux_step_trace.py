@@ -1,7 +1,7 @@
 """Explain slow HTTP waves: per-step timing plus CPU, GPU and process load.
 
-Runs the high-concurrency HTTP benchmark with one and two server processes in
-an A-B-B-A order, then prints one line per measured wave. Diagnostic only.
+Runs the high-concurrency HTTP benchmark with each listed server setting, then
+prints one line per measured wave. Diagnostic only.
 """
 import argparse
 import json
@@ -14,7 +14,9 @@ import time
 
 from benchmarks.run_linux_fp16_comparison import ROOT
 
-ORDER = ("one", "two", "two", "one")
+# Server settings to compare; list them A B B A so slow drift cancels out.
+SERVERS = {"one": [], "two": ["--engine-process"], "int8": ["--engine-process", "--int8-gate-up"]}
+ORDER = ("two", "int8", "int8", "two")
 GPU_FIELDS = ("clocks.sm", "clocks.mem", "power.draw", "temperature.gpu", "clocks_throttle_reasons.active")
 POWER_CAP, THERMAL, HARDWARE = 0x4, 0x20 | 0x40, 0x8 | 0x80
 
@@ -168,6 +170,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--model-path", type=Path, required=True)
     p.add_argument("--output-dir", type=Path, required=True)
+    p.add_argument("--order", nargs="+", choices=tuple(SERVERS), default=list(ORDER))
     p.add_argument("--requests", type=int, default=512)
     p.add_argument("--cap", type=int, default=128)
     p.add_argument("--repeats", type=int, default=2)
@@ -184,7 +187,7 @@ def main():
                                  if read(d / "type") == "Mains"), "unknown"), flush=True)
     rows = []
     with Sampler() as sampler:
-        for i, mode in enumerate(ORDER):
+        for i, mode in enumerate(a.order):
             out = a.output_dir / f"{i}_{mode}"
             command = [sys.executable, "-m", "benchmarks.run_linux_high_concurrency_http",
                        "--model-path", str(a.model_path), "--engines", "isocline_complete",
@@ -192,9 +195,9 @@ def main():
                        "--requests", str(a.requests), "--repeats", str(a.repeats),
                        "--fp16-accumulation", a.fp16_accumulation, "--stream-flush-ms", str(a.stream_flush_ms),
                        "--output-dir", str(out), "--step-trace"]
-            print(f"Run {i + 1} of {len(ORDER)}: {mode} server process(es)...", flush=True)
+            print(f"Run {i + 1} of {len(a.order)}: {mode}...", flush=True)
             with (a.output_dir / f"{i}_{mode}.log").open("w") as log:
-                subprocess.run(command + (["--engine-process"] if mode == "two" else []),
+                subprocess.run(command + SERVERS[mode],
                                cwd=ROOT, stdout=log, stderr=subprocess.STDOUT)
             folder = out / "sweep_1" / "isocline_complete"
             try:
@@ -211,6 +214,10 @@ def main():
     (a.output_dir / "waves.json").write_text(json.dumps(rows, indent=2))
     if rows:
         show(rows)
+        for mode in dict.fromkeys(a.order):
+            tps = [r["tps"] for r in rows if r["mode"] == mode]
+            if tps:
+                print(f"{mode:>6} average {statistics.mean(tps):.0f} tok/s, from {min(tps):.0f} to {max(tps):.0f}")
     print(f"\nSaved to {a.output_dir / 'waves.json'}")
 
 

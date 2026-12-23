@@ -63,7 +63,12 @@ class InferenceRequest:
     @property
     def pending_tokens(self):
 
-        return len(self.known_tokens) - self.computed_length
+        # Counted without joining the lists; called several times per step.
+        return (
+            len(self.prompt_tokens)
+            + len(self.output_tokens)
+            - self.computed_length
+        )
 
     @property
     def is_decode(self):
