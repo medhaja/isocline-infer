@@ -217,12 +217,17 @@ class QwenModel(nn.Module):
             batch.input_ids
         )
 
-        from isocline_infer.models.prefill_rope import mode_for,prepare
+        from isocline_infer.models.prefill_rope import mode_for,decode_mode_for,prepare
         rope_mode=mode_for(batch)
+        decode_rope=decode_mode_for(batch,decode_metadata)
+        if decode_rope!="off":
+            if rope_mode!="off":
+                raise ValueError("Conflicting RoPE modes")
+            rope_mode=decode_rope
         if rope_mode!="off":
-            if decode_metadata is not None or getattr(batch,"prefill_rope",None) is not None:
-                raise ValueError("Unexpected prefill RoPE state")
-            batch.prefill_rope=prepare(self,batch,hidden_states,rope_mode)
+            if (decode_metadata is not None and decode_rope=="off") or getattr(batch,"prefill_rope",None) is not None:
+                raise ValueError("Unexpected shared RoPE state")
+            batch.prefill_rope=prepare(self,batch,hidden_states,rope_mode,decode=decode_rope!="off")
         try:
             for layer_idx, layer in enumerate(self.layers):
                 hidden_states = layer.forward_batch(
@@ -232,7 +237,9 @@ class QwenModel(nn.Module):
             if rope_mode!="off":
                 batch.prefill_rope=None
 
-        if rope_mode!="off":
+        if decode_rope!="off":
+            self._decode_rope_batches=getattr(self,"_decode_rope_batches",0)+1
+        elif rope_mode!="off":
             self._prefill_rope_batches=getattr(self,"_prefill_rope_batches",0)+1
         return self.norm(hidden_states)
 

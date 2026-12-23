@@ -583,15 +583,25 @@ class Attention(nn.Module):
         if shared is None:
             cos,sin=self.rope(q,batch.positions.unsqueeze(0))
         else:
-            if getattr(batch,"mixed_prefill_metadata",None) is None or decode_metadata is not None:
-                raise ValueError("Shared RoPE requires a native prefill suffix")
+            from isocline_infer.models.prefill_rope import decode_mode_for
+            direct_rope=decode_mode_for(batch,decode_metadata)!="off"
+            if direct_rope:
+                from isocline_infer.memory.paged_cache import PagedKVCache
+                from isocline_infer.models.attention_precision import fp32_attention_enabled
+                if type(cache) is not PagedKVCache or cache.dtype!=torch.float16 or fp32_attention_enabled():
+                    raise ValueError("Decode RoPE requires trusted legacy FP16 paged KV")
+            elif getattr(batch,"mixed_prefill_metadata",None) is None or decode_metadata is not None:
+                raise ValueError("Shared RoPE requires native prefill or trusted direct decode")
             _,cos,sin=shared
 
         if shared is not None and shared[0]=="fused":
             from isocline_infer.kernels.prefill_rope_write import rope_write
             q=rope_write(q,k,v,cos,sin,batch.write_slots,
                          cache.keys[layer_idx],cache.values[layer_idx])
-            self._prefill_fused_rope_calls=getattr(self,"_prefill_fused_rope_calls",0)+1
+            if direct_rope:
+                self._decode_fused_rope_calls=getattr(self,"_decode_fused_rope_calls",0)+1
+            else:
+                self._prefill_fused_rope_calls=getattr(self,"_prefill_fused_rope_calls",0)+1
         else:
             q,k=apply_rotary_embedding(q,k,cos,sin)
             cache.write(layer_idx,batch.write_slots,k,v)

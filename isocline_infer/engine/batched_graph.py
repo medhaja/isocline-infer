@@ -310,6 +310,12 @@ class BatchedDecodeGraphs:
             and cache.block_size==16 and torch.cuda.get_device_capability(device)==(8,6))
         self.dynamic_eager_fallback = (self.dynamic_block_graph
             and os.environ.get(DYNAMIC_EAGER_FLAG,"0")=="1")
+        from isocline_infer.models.exact_fallback_graph import capacity,ExactFallbackAdmission
+        from isocline_infer.models.block_table_decode import coverage_mode
+        # Preserve the reference bucket policy and its independent quota.
+        exact_cap=capacity() if self.dynamic_block_graph and coverage_mode()=="off" else 0
+        self.exact_fallback=ExactFallbackAdmission(exact_cap)
+        self.exact_fallback_replays=0
         self.dynamic_eager_fallbacks = 0
         self.dynamic_eager_real_rows = 0
         self.dynamic_eager_padding_rows = 0
@@ -381,6 +387,9 @@ class BatchedDecodeGraphs:
             "dynamic_scratch_rows": (0 if self.block_scratch is None else self.block_scratch.numel()),
             "block_table_graph_replays": self.block_graph_replays,
             "block_table_graph_updates": self.block_graph_updates,
+            "exact_fallback_capacity": self.exact_fallback.limit,
+            "exact_fallback_keys": [self._key_label(key) for key in self.exact_fallback.entries],
+            "exact_fallback_replays": self.exact_fallback_replays,
             "registry_size": len(self.entries),
             "fallback_reasons": dict(self.fallback_reasons),
             "replays_by_key": dict(self.replays_by_key),
@@ -407,7 +416,8 @@ class BatchedDecodeGraphs:
         return (f"{key[0]}x{key[1]}" + (":greedy" if True in key[2:] else "")
                 + (":w8a8" if "w8a8" in key[2:] else "")
                 + (":dynamic" if "dynamic" in key[2:] else "")
-                + (":block" if "block" in key[2:] else ""))
+                + (":block" if "block" in key[2:] else "")
+                + (":exact_fallback" if "exact_fallback" in key[2:] else ""))
 
     def _new_entry(self, batch, slots, valid):
         # All static tensors have stable addresses for the life of the graph.
@@ -479,13 +489,27 @@ class BatchedDecodeGraphs:
         start = time.perf_counter() if self.profile else 0.0
         block = getattr(batch,"block_decode_metadata",None) is not None
         dynamic_block = block and getattr(self,"dynamic_block_graph",False) and batch.block_decode_metadata.ragged
+        exact=False
+        entries=self.entries
         if block:
             from isocline_infer.models.block_table_decode import block_graph_key
             # A direct batch must not silently switch to gathered attention.
             # Registry misses or incompatible graph settings return direct eager.
             key = block_graph_key(batch,dynamic=dynamic_block) if self.block_table_graph else None
             if key is None:
-                return self._fallback("block_graph_ineligible")
+                aux=getattr(self,"exact_fallback",None)
+                # Only recover the exact direct-eager geometry rejected by
+                # row padding, never an invalid metadata or gathered path.
+                shape=block_graph_key(batch,dynamic=False) if dynamic_block and aux and aux.limit else None
+                if shape is None:
+                    return self._fallback("block_graph_ineligible")
+                candidate=(*shape,True,"block","exact_fallback") if greedy else (*shape,"block","exact_fallback")
+                if not aux.admit(candidate):
+                    return self._fallback("block_graph_ineligible")
+                key=shape
+                exact=True
+                dynamic_block=False
+                entries=aux.entries
         else:
             key, reason = classify_graph(batch, padded=self.padded,
                                          max_context_padding_ratio=self.max_context_padding_ratio,
@@ -498,6 +522,8 @@ class BatchedDecodeGraphs:
             key = (*key, True)
         if block:
             key = (*key,"dynamic","block") if dynamic_block else (*key,"block")
+        if exact:
+            key=(*key,"exact_fallback")
         native = False
         widths = getattr(self.model,"w8a8_decode_graph_widths",None)
         if widths and not block:
@@ -506,7 +532,7 @@ class BatchedDecodeGraphs:
         if native:
             key = (*key,"w8a8")
         label = self._key_label(key)
-        if key not in self.entries and len(self.entries) >= self.max_graphs:
+        if not exact and key not in entries and len(entries) >= self.max_graphs:
             self.registry_misses[label] += 1
             self._fallback("registry_full")
             if dynamic_block and getattr(self,"dynamic_eager_fallback",False):
@@ -521,7 +547,7 @@ class BatchedDecodeGraphs:
                 return result
             return None
         real_count = batch.num_tokens
-        entry = self.entries.get(key)
+        entry = entries.get(key)
         reused = self.reuse_metadata and entry is not None
         if block:
             if reused:
@@ -549,7 +575,7 @@ class BatchedDecodeGraphs:
             # Capture failures propagate: do not silently continue after a CUDA
             # error. Existing executor rollback and synchronization handle it.
             self._capture(entry)
-            self.entries[key] = entry
+            entries[key] = entry
             self.capture_memory[label] = {"before": before, "after": self._memory_stats()}
             print(f"DECODE GRAPH CAPTURE | Batch={key[0]} | Width={key[1]} | Greedy={greedy}", flush=True)
         elif not reused:
@@ -569,6 +595,8 @@ class BatchedDecodeGraphs:
         self.replays_by_key[label] += 1
         self.replays += 1
         self.block_graph_replays += int(block)
+        if exact:
+            self.exact_fallback_replays+=1
         self.real_rows += real_count
         self.padding_rows += key[0] - real_count
         self.padded_replays += int(key[0] != real_count)

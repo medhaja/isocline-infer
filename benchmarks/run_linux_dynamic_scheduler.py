@@ -25,7 +25,8 @@ from isocline_infer.models.block_table_decode import (
     FLAG,GRAPH_FLAG,RAGGED_FLAG,DYNAMIC_FLAG,DYNAMIC_EAGER_FLAG,MIXED_FLAG,COVERAGE_FLAG)
 
 from isocline_infer.models.mixed_prefill import FLAG as PREFILL_FLAG,EXTENDED_FLAG
-from isocline_infer.models.prefill_rope import FLAG as ROPE_FLAG
+from isocline_infer.models.prefill_rope import FLAG as ROPE_FLAG,DECODE_FLAG as DECODE_ROPE_FLAG
+from isocline_infer.models.exact_fallback_graph import FLAG as EXACT_FLAG
 
 PROFILES=("reference","dynamic","isolated")
 MIXED_PROFILES=("dynamic","isolated","mixed","mixed_isolated")
@@ -34,11 +35,12 @@ BUDGET_PROFILES=("mixed_prefill","prefill_extended","prefill_budget2x",
                  "prefill_budget2x_chunk256","prefill_budget4x_chunk512")
 ROPE_PROFILES=("rope_reference","rope_shared","rope_fused")
 COVERAGE_PROFILES=("coverage_reference","coverage_relaxed","coverage_complete")
+SHAPE_PROFILES=("shape_reference","shape_exact","shape_exact_rope","shape_complete","shape_complete_rope")
 GRAPH_CAP=6
 
 
 def profile_settings(b,profile):
-    if profile in (*ROPE_PROFILES,*COVERAGE_PROFILES):
+    if profile in (*ROPE_PROFILES,*COVERAGE_PROFILES,*SHAPE_PROFILES):
         return 2048,512 if b<=64 else 128,True
     base=max(512,b*8)
     factor,chunk={
@@ -94,6 +96,10 @@ def graph_delta(before,after,trace):
         raise RuntimeError("Fallback accounting mismatch")
     out["keys"]=after["keys"]
     out["registry_size"]=after["registry_size"]
+    out["exact_fallback_keys"]=after.get("exact_fallback_keys",[])
+    out["exact_fallback_replays"]=after.get("exact_fallback_replays",0)-before.get("exact_fallback_replays",0)
+    if not 0<=out["exact_fallback_replays"]<=out["block_table_graph_replays"]:
+        raise RuntimeError("Exact fallback graph accounting mismatch")
     return out
 
 
@@ -146,7 +152,9 @@ def wave(torch,ex,b,c,work,isolated,*,token_budget=None,prefill_chunk=128):
     prefill_before=ex.mixed_prefill_builds,ex.mixed_prefill_tokens
     def rope_counts():
         return (getattr(ex.model.model,"_prefill_rope_batches",0),
-                sum(getattr(l.self_attn,"_prefill_fused_rope_calls",0) for l in ex.model.model.layers))
+                sum(getattr(l.self_attn,"_prefill_fused_rope_calls",0) for l in ex.model.model.layers),
+                getattr(ex.model.model,"_decode_rope_batches",0),
+                sum(getattr(l.self_attn,"_decode_fused_rope_calls",0) for l in ex.model.model.layers))
     rope_before=rope_counts()
     trace=[]
     execute=ex.execute_batch
@@ -212,6 +220,11 @@ def wave(torch,ex,b,c,work,isolated,*,token_budget=None,prefill_chunk=128):
     rope_after=rope_counts()
     rope_batches=rope_after[0]-rope_before[0]
     rope_fused_calls=rope_after[1]-rope_before[1]
+    decode_rope_batches=rope_after[2]-rope_before[2]
+    decode_rope_calls=rope_after[3]-rope_before[3]
+    if (decode_rope_calls!=decode_rope_batches*ex.model.config.num_hidden_layers
+            or (os.environ.get(DECODE_ROPE_FLAG,"off")=="off" and decode_rope_batches)):
+        raise RuntimeError("Decode RoPE host/capture accounting mismatch")
     rope_mode=os.environ.get(ROPE_FLAG,"off")
     if (rope_batches!=(prefill_steps if rope_mode in ("shared","fused") else 0)
             or rope_fused_calls!=(prefill_steps*ex.model.config.num_hidden_layers if rope_mode=="fused" else 0)):
@@ -261,6 +274,7 @@ def wave(torch,ex,b,c,work,isolated,*,token_budget=None,prefill_chunk=128):
         mixed_block_steps=mixed_steps,mixed_block_rows=mixed_rows,
         mixed_prefill_steps=prefill_steps,mixed_prefill_tokens=prefill_tokens,
         rope_batches=rope_batches,rope_fused_calls=rope_fused_calls,
+        decode_rope_host_batches=decode_rope_batches,decode_rope_host_layer_calls=decode_rope_calls,
         mixed_direct_row_fraction=mixed_rows/decode_rows,
         executor_seconds_by_kind={k:sum(t["executor_ms"] for t in trace if t["kind"]==k)/1000
                                   for k in hist},
@@ -273,18 +287,21 @@ def run_arm(torch,model,b,c,work,profile):
     from benchmarks.run_gpu_roofline import gpu_snapshot
     direct=profile!="reference"
     isolated=profile in ("isolated","mixed_isolated")
-    mixed=profile in (*MIXED_PROFILES[2:],*BUDGET_PROFILES,*ROPE_PROFILES,*COVERAGE_PROFILES)
-    direct_prefill=profile in (*BUDGET_PROFILES,*ROPE_PROFILES,*COVERAGE_PROFILES)
+    mixed=profile in (*MIXED_PROFILES[2:],*BUDGET_PROFILES,*ROPE_PROFILES,*COVERAGE_PROFILES,*SHAPE_PROFILES)
+    direct_prefill=profile in (*BUDGET_PROFILES,*ROPE_PROFILES,*COVERAGE_PROFILES,*SHAPE_PROFILES)
     token_budget,prefill_chunk,extended=profile_settings(b,profile)
-    if profile not in (*PROFILES,*MIXED_PROFILES,*PREFILL_PROFILES,*BUDGET_PROFILES,*ROPE_PROFILES,*COVERAGE_PROFILES):
+    if profile not in (*PROFILES,*MIXED_PROFILES,*PREFILL_PROFILES,*BUDGET_PROFILES,*ROPE_PROFILES,*COVERAGE_PROFILES,*SHAPE_PROFILES):
         raise ValueError("Unsupported scheduler profile")
-    rope_mode="fused" if profile in COVERAGE_PROFILES else {"rope_shared":"shared","rope_fused":"fused"}.get(profile,"off")
-    coverage={"coverage_relaxed":"relaxed","coverage_complete":"complete"}.get(profile,"off")
+    rope_mode="fused" if profile in (*COVERAGE_PROFILES,*SHAPE_PROFILES) else {"rope_shared":"shared","rope_fused":"fused"}.get(profile,"off")
+    coverage={"coverage_relaxed":"relaxed","coverage_complete":"complete","shape_complete":"complete","shape_complete_rope":"complete"}.get(profile,"off")
     graph_cap=8 if coverage=="complete" else GRAPH_CAP
+    exact_cap=(4 if b<=64 else 2) if profile in ("shape_exact","shape_exact_rope") else 0
+    decode_rope="fused" if profile in ("shape_exact_rope","shape_complete_rope") else "off"
     os.environ.update({FLAG:str(int(direct)),GRAPH_FLAG:str(int(direct)),
         RAGGED_FLAG:"1",DYNAMIC_FLAG:"1",DYNAMIC_EAGER_FLAG:str(int(direct)),
         ISOLATE:str(int(isolated)),MIXED_FLAG:str(int(mixed)),PREFILL_FLAG:str(int(direct_prefill)),EXTENDED_FLAG:str(int(extended)),ROPE_FLAG:rope_mode,
-        COVERAGE_FLAG:coverage,"ISOCLINE_INFER_MAX_DECODE_GRAPHS":str(graph_cap)})
+        COVERAGE_FLAG:coverage,EXACT_FLAG:str(exact_cap),DECODE_ROPE_FLAG:decode_rope,
+        "ISOCLINE_INFER_MAX_DECODE_GRAPHS":str(graph_cap)})
     torch.cuda.empty_cache()
     free,_=torch.cuda.mem_get_info()
     # Same admission bound for every arm, accounting for dynamic scratch
@@ -295,7 +312,7 @@ def run_arm(torch,model,b,c,work,profile):
     mem["headroom_mib"]+=512+max(0,token_budget-max(512,b*8))*0.125
     mem["admitted"]=mem["estimated_pool_peak_mib"]+mem["headroom_mib"]<=mem["free_before_mib"]
     result=dict(profile=profile,token_budget=token_budget,prefill_chunk_size=prefill_chunk,
-                extended_prefill=extended,rope_mode=rope_mode,coverage_mode=coverage,graph_cap=graph_cap,memory_budget=mem,gpu_before=gpu_snapshot())
+                extended_prefill=extended,rope_mode=rope_mode,coverage_mode=coverage,graph_cap=graph_cap,exact_cap=exact_cap,decode_rope=decode_rope,memory_budget=mem,gpu_before=gpu_snapshot())
     if not mem["admitted"]:
         result["status"]="skipped_memory_budget"
         return result
@@ -305,12 +322,19 @@ def run_arm(torch,model,b,c,work,profile):
         ex=BatchedModelExecutor(model,num_blocks=pool_blocks(b,c),block_size=16)
         if (ex.block_table_decode!=direct or ex.decode_graphs is None
                 or ex.decode_graphs.dynamic_block_graph!=direct or ex.mixed_block_decode!=mixed
-                or ex.decode_graphs.max_graphs!=graph_cap or not ex.graph_greedy):
+                or ex.decode_graphs.max_graphs!=graph_cap or ex.decode_graphs.exact_fallback.limit!=exact_cap or not ex.graph_greedy):
             raise RuntimeError("Unexpected executor eligibility")
         # Warm a complete identical workload on the SAME physical cache
         # and graph registry. It is never included in measured TPS.
         result["warmup"]=wave(torch,ex,b,c,work,isolated,token_budget=token_budget,prefill_chunk=prefill_chunk)
+        # A second sighting of a rare exact shape in the timed wave must
+        # not trigger a capture and distort the steady-state measurement.
+        ex.decode_graphs.exact_fallback.frozen=True
         result["measured"]=wave(torch,ex,b,c,work,isolated,token_budget=token_budget,prefill_chunk=prefill_chunk)
+        if exact_cap and result["warmup"]["graph"]["exact_fallback_keys"]!=result["measured"]["graph"]["exact_fallback_keys"]:
+            raise RuntimeError("Auxiliary exact registry did not reuse warmed captures")
+        if decode_rope=="fused" and not result["warmup"]["decode_rope_host_batches"]:
+            raise RuntimeError("Decode RoPE was not captured or executed")
         if mixed and not extended and result["measured"]["mixed_block_steps"]<=0:
             raise RuntimeError("Mixed direct profile did not activate")
         if bool(result["measured"]["mixed_prefill_steps"])!=direct_prefill:
@@ -349,11 +373,11 @@ def schedule_signature(wave):
     return [(t["kind"],t["rows"],t["decode_rows"],t["prefill_tokens"]) for t in wave["trace"]]
 
 
-def run_case(torch,model,tok,b,c,report,persist,*,mixed_ablation=False,prefill_ablation=False,budget_ablation=False,rope_ablation=False,coverage_ablation=False):
+def run_case(torch,model,tok,b,c,report,persist,*,mixed_ablation=False,prefill_ablation=False,budget_ablation=False,rope_ablation=False,coverage_ablation=False,shape_ablation=False):
     work=workload(text_windows(tok,c+16,12),b,c)
     report.update(batch=b,context=c,workload_sha256=digest(work),requests=len(work),
                   prompt_lengths=[len(r["prompt"]) for r in work],caps=[r["cap"] for r in work],sweeps=[])
-    profiles=COVERAGE_PROFILES if coverage_ablation else ROPE_PROFILES if rope_ablation else BUDGET_PROFILES if budget_ablation else PREFILL_PROFILES if prefill_ablation else MIXED_PROFILES if mixed_ablation else PROFILES
+    profiles=SHAPE_PROFILES if shape_ablation else COVERAGE_PROFILES if coverage_ablation else ROPE_PROFILES if rope_ablation else BUDGET_PROFILES if budget_ablation else PREFILL_PROFILES if prefill_ablation else MIXED_PROFILES if mixed_ablation else PROFILES
     for order in (profiles,tuple(reversed(profiles))):
         sweep=dict(order=list(order),arms={})
         report["sweeps"].append(sweep);persist()
@@ -371,6 +395,8 @@ def run_case(torch,model,tok,b,c,report,persist,*,mixed_ablation=False,prefill_a
                   "pure_graph_steps",m["pure_decode_graph_step_fraction"],
                   "pure_graph_rows",m["pure_decode_graph_row_fraction"],
                   "pure_fallback_seconds",m["pure_decode_fallback_seconds"],
+                  "exact_fallback_replays",m["graph"]["exact_fallback_replays"],
+                  "decode_rope_host_calls",m["decode_rope_host_layer_calls"],
                   "isolated_steps",m["scheduler"]["isolated_steps"],
                   "mixed_block_steps",m["mixed_block_steps"],"mixed_direct_rows",m["mixed_direct_row_fraction"],
                   "direct_prefill_steps",m["mixed_prefill_steps"],"prefill_tokens",m["mixed_prefill_tokens"],
@@ -380,7 +406,9 @@ def run_case(torch,model,tok,b,c,report,persist,*,mixed_ablation=False,prefill_a
                   "executor_seconds",m["executor_seconds_by_kind"],
                   "p95_ttft",m["latency"]["ttft_ms"]["p95"],flush=True)
     arms=[s["arms"] for s in report["sweeps"]]
-    comparisons=(("coverage_relaxed","coverage_reference"),("coverage_complete","coverage_reference"),("coverage_complete","coverage_relaxed")) if coverage_ablation else (("rope_shared","rope_reference"),("rope_fused","rope_reference"),("rope_fused","rope_shared")) if rope_ablation else (tuple((p,"mixed_prefill") for p in BUDGET_PROFILES[1:])+
+    comparisons=(("shape_exact","shape_reference"),("shape_exact_rope","shape_exact"),
+        ("shape_exact_rope","shape_reference"),("shape_complete","shape_reference"),
+        ("shape_complete_rope","shape_complete"),("shape_complete_rope","shape_reference")) if shape_ablation else (("coverage_relaxed","coverage_reference"),("coverage_complete","coverage_reference"),("coverage_complete","coverage_relaxed")) if coverage_ablation else (("rope_shared","rope_reference"),("rope_fused","rope_reference"),("rope_fused","rope_shared")) if rope_ablation else (tuple((p,"mixed_prefill") for p in BUDGET_PROFILES[1:])+
         (("prefill_budget2x","prefill_extended"),("prefill_budget2x_chunk256","prefill_budget2x"),
          ("prefill_budget4x_chunk512","prefill_budget2x_chunk256"))) if budget_ablation else (("mixed_prefill","mixed"),) if prefill_ablation else (("mixed","dynamic"),("mixed_isolated","isolated"),("mixed_isolated","mixed"),
                  ("mixed","isolated")) if mixed_ablation else (
@@ -394,9 +422,12 @@ def run_case(torch,model,tok,b,c,report,persist,*,mixed_ablation=False,prefill_a
         q=qualify(arms,p,ref)
         same=all(schedule_signature(s[p]["measured"])==schedule_signature(s[ref]["measured"]) for s in arms)
         q["schedule_parity"]=same
-        if coverage_ablation or rope_ablation or (p,ref) in (("mixed","dynamic"),("mixed_isolated","isolated"),("mixed_prefill","mixed"),("prefill_extended","mixed_prefill")):
+        if shape_ablation or coverage_ablation or rope_ablation or (p,ref) in (("mixed","dynamic"),("mixed_isolated","isolated"),("mixed_prefill","mixed"),("prefill_extended","mixed_prefill")):
             q["experiment_qualified"] &= same
-        if coverage_ablation:
+        if shape_ablation and p in ("shape_exact","shape_exact_rope"):
+            q["exact_fallback_active"]=all(s[p]["measured"]["graph"]["exact_fallback_replays"]>0 for s in arms)
+            q["experiment_qualified"] &= q["exact_fallback_active"]
+        if shape_ablation or coverage_ablation:
             q["pure_graph_step_fraction"]=[dict(candidate=s[p]["measured"]["pure_decode_graph_step_fraction"],
                 reference=s[ref]["measured"]["pure_decode_graph_step_fraction"]) for s in arms]
             q["candidate_full_pure_decode_coverage"]=all(
@@ -421,8 +452,9 @@ def main():
     p.add_argument("--prefill-budget-ablation",action="store_true",help="Extend direct prefill and tune scheduler token budgets and chunks")
     p.add_argument("--prefill-rope-ablation",action="store_true",help="Compare shared RoPE and fused rotation/KV writes on optimized prefill schedules")
     p.add_argument("--decode-coverage-ablation",action="store_true",help="Compare relaxed graph padding and complete small-row capture coverage")
+    p.add_argument("--shape-stable-ablation",action="store_true",help="Exact fallback graph reuse and fused decode RoPE")
     a=p.parse_args()
-    if sum((a.mixed_ablation,a.mixed_parity_audit,a.mixed_prefill_ablation,a.prefill_budget_ablation,a.prefill_rope_ablation,a.decode_coverage_ablation))>1:
+    if sum((a.mixed_ablation,a.mixed_parity_audit,a.mixed_prefill_ablation,a.prefill_budget_ablation,a.prefill_rope_ablation,a.decode_coverage_ablation,a.shape_stable_ablation))>1:
         p.error("Choose one mixed experiment")
     cases=parse_cases(a.cases)
     if a.output_dir.exists():
@@ -446,7 +478,7 @@ def main():
         ISOCLINE_INFER_MAX_DECODE_GRAPHS=str(GRAPH_CAP),ISOCLINE_INFER_GRAPH_MAX_CONTEXT="512",
         ISOCLINE_INFER_MAX_CONTEXT_PADDING_RATIO="2.0")
     settings.update({FLAG:"0",GRAPH_FLAG:"0",RAGGED_FLAG:"1",DYNAMIC_FLAG:"1",
-                     DYNAMIC_EAGER_FLAG:"0",ISOLATE:"0",MIXED_FLAG:"0",PREFILL_FLAG:"0",EXTENDED_FLAG:"0",ROPE_FLAG:"off",COVERAGE_FLAG:"off"})
+                     DYNAMIC_EAGER_FLAG:"0",ISOLATE:"0",MIXED_FLAG:"0",PREFILL_FLAG:"0",EXTENDED_FLAG:"0",ROPE_FLAG:"off",COVERAGE_FLAG:"off",EXACT_FLAG:"0",DECODE_ROPE_FLAG:"off"})
     env=clean_environment(os.environ,settings)
     os.environ.clear();os.environ.update(env)
     import torch
@@ -462,13 +494,15 @@ def main():
     q=dict(complete=False,scope=__doc__,commit=subprocess.check_output(
         ["git","rev-parse","HEAD"],cwd=ROOT,text=True).strip(),model=str(a.model_path),
         runtime=runtime_probe(),environment=settings,mixed_ablation=a.mixed_ablation,
-        mixed_parity_audit=a.mixed_parity_audit,mixed_prefill_ablation=a.mixed_prefill_ablation,prefill_budget_ablation=a.prefill_budget_ablation,prefill_rope_ablation=a.prefill_rope_ablation,decode_coverage_ablation=a.decode_coverage_ablation,cases=[])
-    filename=("decode_coverage.json" if a.decode_coverage_ablation else
+        mixed_parity_audit=a.mixed_parity_audit,mixed_prefill_ablation=a.mixed_prefill_ablation,prefill_budget_ablation=a.prefill_budget_ablation,prefill_rope_ablation=a.prefill_rope_ablation,decode_coverage_ablation=a.decode_coverage_ablation,shape_stable_ablation=a.shape_stable_ablation,cases=[])
+    filename=("shape_stable.json" if a.shape_stable_ablation else "decode_coverage.json" if a.decode_coverage_ablation else
               "prefill_rope.json" if a.prefill_rope_ablation else
               "prefill_budget.json" if a.prefill_budget_ablation else
               "mixed_prefill.json" if a.mixed_prefill_ablation else
               "mixed_parity.json" if a.mixed_parity_audit else
               "mixed_scheduler.json" if a.mixed_ablation else "dynamic_scheduler.json")
+    if a.shape_stable_ablation:
+        q["scope"]="Exact-shape direct fallback capture and fused decode RoPE with constant prefill; no HTTP comparison."
     if a.decode_coverage_ablation:
         q["scope"]="Actual continuous batching: bounded pure-decode graph coverage at fixed prefill, scheduler and RoPE settings; no HTTP comparison."
     if a.prefill_rope_ablation:
@@ -493,7 +527,7 @@ def main():
                     from benchmarks.run_linux_mixed_parity import run_case as audit_case
                     audit_case(torch,model,tok,b,c,report,persist)
                 else:
-                    run_case(torch,model,tok,b,c,report,persist,mixed_ablation=a.mixed_ablation,prefill_ablation=a.mixed_prefill_ablation,budget_ablation=a.prefill_budget_ablation,rope_ablation=a.prefill_rope_ablation,coverage_ablation=a.decode_coverage_ablation)
+                    run_case(torch,model,tok,b,c,report,persist,mixed_ablation=a.mixed_ablation,prefill_ablation=a.mixed_prefill_ablation,budget_ablation=a.prefill_budget_ablation,rope_ablation=a.prefill_rope_ablation,coverage_ablation=a.decode_coverage_ablation,shape_ablation=a.shape_stable_ablation)
             q["complete"]=True
     finally:
         persist()
