@@ -575,26 +575,26 @@ class Attention(nn.Module):
             self.head_dim
         ).transpose(1, 2)
 
-        # Every token retains its request-specific
-        # absolute position.
-        position_ids = batch.positions.unsqueeze(0)
+        # Every token retains its request-specific absolute position.
+        # Native prefill suffixes consume K/V directly from the pool; any
+        # reference decode prefix also gathers from it. Therefore fused
+        # rotation can avoid materializing K altogether.
+        shared=getattr(batch,"prefill_rope",None)
+        if shared is None:
+            cos,sin=self.rope(q,batch.positions.unsqueeze(0))
+        else:
+            if getattr(batch,"mixed_prefill_metadata",None) is None or decode_metadata is not None:
+                raise ValueError("Shared RoPE requires a native prefill suffix")
+            _,cos,sin=shared
 
-        cos, sin = self.rope(
-            q,
-            position_ids
-        )
-
-        q, k = apply_rotary_embedding(
-            q, k, cos, sin
-        )
-
-        # Write all new KV tokens into the pool.
-        cache.write(
-            layer_idx,
-            batch.write_slots,
-            k,
-            v
-        )
+        if shared is not None and shared[0]=="fused":
+            from isocline_infer.kernels.prefill_rope_write import rope_write
+            q=rope_write(q,k,v,cos,sin,batch.write_slots,
+                         cache.keys[layer_idx],cache.values[layer_idx])
+            self._prefill_fused_rope_calls=getattr(self,"_prefill_fused_rope_calls",0)+1
+        else:
+            q,k=apply_rotary_embedding(q,k,cos,sin)
+            cache.write(layer_idx,batch.write_slots,k,v)
 
         if decode_metadata is not None:
             output = decode_attention(

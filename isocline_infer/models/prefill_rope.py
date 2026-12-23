@@ -1,0 +1,26 @@
+"""Experimental shared RoPE coefficients for direct prefill batches only."""
+import os
+
+FLAG="ISOCLINE_INFER_EXPERIMENTAL_PREFILL_ROPE"
+MODES=("off","shared","fused")
+
+
+def mode_for(batch):
+    mode=os.environ.get(FLAG,"off")
+    if mode not in MODES:
+        raise ValueError("Unsupported prefill RoPE mode")
+    return mode if getattr(batch,"mixed_prefill_metadata",None) is not None else "off"
+
+
+def prepare(model,batch,hidden,mode):
+    """One original PyTorch RoPE calculation, shared across all layers."""
+    import torch
+    if mode not in ("shared","fused") or not hidden.is_cuda or hidden.dtype!=torch.float16:
+        raise ValueError("Expected experimental FP16 prefill RoPE")
+    if torch.is_grad_enabled() or torch.cuda.is_current_stream_capturing():
+        raise ValueError("Experimental prefill RoPE is eager inference only")
+    ropes=[layer.self_attn.rope for layer in model.layers]
+    if not ropes or any(r.head_dim!=64 or r.base!=ropes[0].base for r in ropes):
+        raise ValueError("All layers must use the same D64 rotary embedding")
+    cos,sin=ropes[0](hidden,batch.positions.unsqueeze(0))
+    return mode,cos,sin

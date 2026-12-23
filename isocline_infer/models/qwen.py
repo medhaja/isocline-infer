@@ -217,18 +217,23 @@ class QwenModel(nn.Module):
             batch.input_ids
         )
 
-        for layer_idx, layer in enumerate(
-            self.layers
-        ):
+        from isocline_infer.models.prefill_rope import mode_for,prepare
+        rope_mode=mode_for(batch)
+        if rope_mode!="off":
+            if decode_metadata is not None or getattr(batch,"prefill_rope",None) is not None:
+                raise ValueError("Unexpected prefill RoPE state")
+            batch.prefill_rope=prepare(self,batch,hidden_states,rope_mode)
+        try:
+            for layer_idx, layer in enumerate(self.layers):
+                hidden_states = layer.forward_batch(
+                    hidden_states,cache,layer_idx,batch,decode_metadata=decode_metadata
+                )
+        finally:
+            if rope_mode!="off":
+                batch.prefill_rope=None
 
-            hidden_states = layer.forward_batch(
-                hidden_states,
-                cache,
-                layer_idx,
-                batch,
-                decode_metadata=decode_metadata
-            )
-
+        if rope_mode!="off":
+            self._prefill_rope_batches=getattr(self,"_prefill_rope_batches",0)+1
         return self.norm(hidden_states)
 
 

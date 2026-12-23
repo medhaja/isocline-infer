@@ -60,8 +60,11 @@ class PackedBatch:
     # mixed eager batch. Never use as a whole-batch graph key.
     mixed_block_decode_metadata: object | None = None
 
-    # Direct prefill suffix metadata, paired only with mixed_block_decode_metadata.
+    # Direct prefill suffix metadata; may cover a pure prefill batch.
     mixed_prefill_metadata: object | None = None
+
+    # Temporary, forward-local shared RoPE; never retained across graph replay.
+    prefill_rope: object | None = None
 
     @property
     def num_tokens(self):
