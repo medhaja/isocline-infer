@@ -94,7 +94,9 @@ class BatchedModelExecutor(PrefixModelExecutor):
             if getattr(self,"mixed_block_decode",False):
                 stats["packed_batch_metadata"].update(
                     mixed_block_table_builds=self.mixed_block_table_builds,
-                    mixed_block_table_rows=self.mixed_block_table_rows)
+                    mixed_block_table_rows=self.mixed_block_table_rows,
+                    mixed_prefill_builds=self.mixed_prefill_builds,
+                    mixed_prefill_tokens=self.mixed_prefill_tokens)
         if os.environ.get("ISOCLINE_INFER_BATCH_PREFILL", "off") != "off":
             from isocline_infer.models.batched_prefill import stats as prefill_stats
             stats["batched_prefill"] = prefill_stats()
