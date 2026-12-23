@@ -62,3 +62,9 @@ def install(model, model_path):
     print(f"[Isocline Infer] INT8 gate/up: {len(prepared)} layers, "
           f"{sum(p.bytes for p in prepared) / 2**20:.0f} MiB", flush=True)
     return prepared
+
+
+def remove(model):
+    """Undo install(); graphs captured with INT8 must be discarded first."""
+    for layer in model.model.layers:
+        vars(layer.mlp).pop("forward", None)
