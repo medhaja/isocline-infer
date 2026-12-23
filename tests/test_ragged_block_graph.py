@@ -8,7 +8,7 @@ from isocline_infer.engine.packed_metadata import plan_ragged_direct,plan_metada
 from isocline_infer.models.block_table_decode import (
     BlockTableDecode,RAGGED_FLAG,ragged_bucket,block_graph_key)
 from benchmarks.run_linux_ragged_block_graph import (
-    parse_cases,source_contexts,row_order,restore,greedy_comparison,graph_proof)
+    parse_cases,source_contexts,row_order,restore,greedy_comparison,graph_proof,timed_decode)
 from test_packed_batch_metadata_host import State,Cache
 
 
@@ -21,6 +21,25 @@ def fixture(b,width,seed=13):
 
 
 class Host(unittest.TestCase):
+    def test_timed_decode_calls_executor(self):
+        events=[]
+        output=object()
+        torch=SimpleNamespace(cuda=SimpleNamespace(synchronize=lambda: events.append("sync")))
+        batch=object()
+        def execute(inputs,*,greedy):
+            self.assertIs(inputs,batch)
+            self.assertTrue(greedy)
+            events.append("execute")
+            return output
+        executor=SimpleNamespace(execute_batch=execute)
+        with patch("benchmarks.run_linux_ragged_block_graph.time.perf_counter",
+                   side_effect=[10.0,10.025]):
+            actual,elapsed=timed_decode(torch,executor,batch)
+        self.assertIs(actual,output)
+        self.assertAlmostEqual(elapsed,.025)
+        self.assertEqual(events,["sync","execute"])
+
+
     def test_opt_in_policy(self):
         for flag in ("0","1"):
             with patch.dict("os.environ",{RAGGED_FLAG:flag}):

@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 import statistics
 import subprocess
+import time
 
 from benchmarks.benchmark_cross_engine import digest,save
 from benchmarks.run_linux_fp16_comparison import ROOT,configure_linux_threading
@@ -112,6 +113,14 @@ def seed_ragged(torch,ex,rows,b,histories):
     return states
 
 
+def timed_decode(torch,executor,batch):
+    """Time the complete synchronized greedy executor call."""
+    torch.cuda.synchronize()
+    start=time.perf_counter()
+    out=executor.execute_batch(batch,greedy=True)
+    return out,time.perf_counter()-start
+
+
 def run_arm(torch,model,rows,b,c,a,profile,contexts):
     from isocline_infer.engine.batch import BatchItem
     from isocline_infer.engine.batch_executor import BatchedModelExecutor
@@ -164,10 +173,7 @@ def run_arm(torch,model,rows,b,c,a,profile,contexts):
         for step in range(1,a.warmup+a.steps+1):
             order=row_order(b,step)
             batch=inputs(step,order)
-            torch.cuda.synchronize()
-            start=time.perf_counter()
-            out=ex.execute_batch(batch,greedy=True)
-            elapsed=time.perf_counter()-start
+            out,elapsed=timed_decode(torch,ex,batch)
             if out.shape!=(b,) or not math.isfinite(elapsed) or elapsed<=0:
                 raise RuntimeError("Invalid timed output")
             greedy.append(restore(out.detach().cpu().tolist(),order))
