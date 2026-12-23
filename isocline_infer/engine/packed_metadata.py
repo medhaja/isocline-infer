@@ -33,7 +33,30 @@ def plan_metadata(cache, items):
     return tokens, positions, writes, last, reads, segments
 
 
-def build_packed_batch(cache, items, device, *, include_graph_rows=False):
+def plan_mixed_direct(cache,items):
+    """Trusted leading decode prefix; only genuine multi-token mixed work."""
+    from isocline_infer.models.block_table_decode import MIXED_FLAG
+    import os
+    if os.environ.get(MIXED_FLAG,"0")!="1":
+        return None
+    n=0
+    while n<len(items) and getattr(items[n],"is_decode",False) is True:
+        n+=1
+    if (not n or n==len(items)
+            or any(getattr(i,"is_decode",False) for i in items[n:])
+            or not any(len(i.token_ids)>1 for i in items[n:])):
+        return None
+    # The ordinary ragged planner validates block geometry/ownership,
+    # per-row append bounds, true decode semantics and padding limits.
+    plan=plan_ragged_direct(cache,items[:n])
+    if plan is None:
+        return None
+    _,_,_,_,table,nb,_,lengths=plan
+    return n,table,nb,lengths
+
+
+def build_packed_batch(cache, items, device, *, include_graph_rows=False,
+                       allow_mixed_block_table=False):
     import torch
     from isocline_infer.engine.batch import BatchSegment, PackedBatch
     tokens, positions, writes, last, reads, specs = plan_metadata(cache,items)
@@ -41,7 +64,9 @@ def build_packed_batch(cache, items, device, *, include_graph_rows=False):
     graph_rows = (include_graph_rows and n == count and n > 0 and
                   all(end-start == 1 and past > 0 for _,start,end,past,_,_ in specs))
     descriptors = ([spec[-2] for spec in specs]+[spec[-1] for spec in specs]) if graph_rows else []
-    flat = torch.tensor(tokens+positions+writes+last+reads+descriptors,device=device,dtype=torch.long)
+    mixed=plan_mixed_direct(cache,items) if allow_mixed_block_table else None
+    extra=(mixed[1]+mixed[3]) if mixed is not None else []
+    flat = torch.tensor(tokens+positions+writes+last+reads+descriptors+extra,device=device,dtype=torch.long)
     read_base = 3*n+count
     segments = [BatchSegment(request_id=request_id,start=start,end=end,
                               past_length=past,read_slots=flat.narrow(0,read_base+off,length))
@@ -51,6 +76,13 @@ def build_packed_batch(cache, items, device, *, include_graph_rows=False):
                         write_slots=flat.narrow(0,2*n,n),
                         last_indices=flat.narrow(0,3*n,count),segments=segments,
                         packed_graph_metadata=flat if graph_rows else None)
+    if mixed is not None:
+        from isocline_infer.models.block_table_decode import BlockTableDecode
+        rows,_,nb,_=mixed
+        base=read_base+len(reads)+len(descriptors)
+        table=flat.narrow(0,base,rows*nb).view(rows,nb)
+        lengths=flat.narrow(0,base+rows*nb,rows)
+        batch.mixed_block_decode_metadata=BlockTableDecode(table,lengths,ragged=True)
     return batch, flat.numel()
 
 

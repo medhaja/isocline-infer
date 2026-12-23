@@ -22,9 +22,10 @@ from benchmarks.run_linux_scaling_preflight import pool_blocks,MIB
 from benchmarks.run_linux_dynamic_block_graph import memory_budget
 from isocline_infer.engine.decode_isolation import FLAG as ISOLATE,MAX_DEFERRALS
 from isocline_infer.models.block_table_decode import (
-    FLAG,GRAPH_FLAG,RAGGED_FLAG,DYNAMIC_FLAG,DYNAMIC_EAGER_FLAG)
+    FLAG,GRAPH_FLAG,RAGGED_FLAG,DYNAMIC_FLAG,DYNAMIC_EAGER_FLAG,MIXED_FLAG)
 
 PROFILES=("reference","dynamic","isolated")
+MIXED_PROFILES=("dynamic","isolated","mixed","mixed_isolated")
 GRAPH_CAP=6
 
 
@@ -118,6 +119,7 @@ def wave(torch,ex,b,c,work,isolated):
         raise RuntimeError("Unexpected scheduler isolation activation")
     graph=ex.decode_graphs
     before=graph.stats()
+    mixed_before=ex.mixed_block_table_builds,ex.mixed_block_table_rows
     trace=[]
     execute=ex.execute_batch
 
@@ -127,13 +129,16 @@ def wave(torch,ex,b,c,work,isolated):
         if not greedy or any(i.is_decode and len(i.token_ids)!=1 for i in items):
             raise RuntimeError("Expected scheduler greedy single-token decode")
         g0,d0,e0=graph.replays,graph.block_graph_replays,graph.dynamic_eager_fallbacks
+        mb0,mr0=ex.mixed_block_table_builds,ex.mixed_block_table_rows
         start=time.perf_counter()
         out=execute(items,greedy=greedy)
         elapsed=(time.perf_counter()-start)*1000
         trace.append(dict(kind="decode" if n==len(items) else ("mixed" if n else "prefill"),
             rows=len(items),decode_rows=n,prefill_tokens=prefill,executor_ms=elapsed,
             graph=graph.replays-g0,block_graph=graph.block_graph_replays-d0,
-            padded_eager=graph.dynamic_eager_fallbacks-e0))
+            padded_eager=graph.dynamic_eager_fallbacks-e0,
+            mixed_block=ex.mixed_block_table_builds-mb0,
+            mixed_block_rows=ex.mixed_block_table_rows-mr0))
         return out
 
     ex.execute_batch=traced
@@ -153,6 +158,16 @@ def wave(torch,ex,b,c,work,isolated):
     stats=sc.stats()
     after=graph.stats()
     g=graph_delta(before,after,trace)
+    mixed_steps=ex.mixed_block_table_builds-mixed_before[0]
+    mixed_rows=ex.mixed_block_table_rows-mixed_before[1]
+    if (mixed_steps!=sum(t["mixed_block"] for t in trace)
+            or mixed_rows!=sum(t["mixed_block_rows"] for t in trace)
+            or any(t["mixed_block"] not in (0,1)
+                   or t["mixed_block_rows"]!=(t["decode_rows"] if t["mixed_block"] else 0)
+                   or (t["mixed_block"] and (t["kind"]!="mixed" or t["graph"]))
+                   for t in trace)
+            or (not ex.mixed_block_decode and mixed_steps)):
+        raise RuntimeError("Mixed direct attention accounting mismatch")
     expected=sum(r["cap"] for r in work)
     prompts=sum(len(r["prompt"]) for r in work)
     if (set(sc.finished)!={r["id"] for r in work} or sc.has_work
@@ -184,6 +199,10 @@ def wave(torch,ex,b,c,work,isolated):
         completed=len(work),token_budget=token_budget,scheduler=stats,graph=g,
         graph_decode_row_fraction=g["direct_graph_decode_rows"]/decode_rows,
         step_kinds=dict(hist),latency=latency_summary(metrics,gaps),
+        mixed_block_steps=mixed_steps,mixed_block_rows=mixed_rows,
+        mixed_direct_row_fraction=mixed_rows/decode_rows,
+        executor_seconds_by_kind={k:sum(t["executor_ms"] for t in trace if t["kind"]==k)/1000
+                                  for k in hist},
         output_sha256=digest(outputs),outputs=outputs,request_metrics=metrics,trace=trace)
 
 
@@ -192,10 +211,13 @@ def run_arm(torch,model,b,c,work,profile):
     from benchmarks.run_linux_g32_mlp_model import release
     from benchmarks.run_gpu_roofline import gpu_snapshot
     direct=profile!="reference"
-    isolated=profile=="isolated"
+    isolated=profile in ("isolated","mixed_isolated")
+    mixed=profile in ("mixed","mixed_isolated")
+    if profile not in (*PROFILES,*MIXED_PROFILES):
+        raise ValueError("Unsupported scheduler profile")
     os.environ.update({FLAG:str(int(direct)),GRAPH_FLAG:str(int(direct)),
         RAGGED_FLAG:"1",DYNAMIC_FLAG:"1",DYNAMIC_EAGER_FLAG:str(int(direct)),
-        ISOLATE:str(int(isolated))})
+        ISOLATE:str(int(isolated)),MIXED_FLAG:str(int(mixed))})
     torch.cuda.empty_cache()
     free,_=torch.cuda.mem_get_info()
     # Same admission bound for every arm, accounting for dynamic scratch
@@ -212,12 +234,15 @@ def run_arm(torch,model,b,c,work,profile):
         torch.cuda.reset_peak_memory_stats()
         ex=BatchedModelExecutor(model,num_blocks=pool_blocks(b,c),block_size=16)
         if (ex.block_table_decode!=direct or ex.decode_graphs is None
-                or ex.decode_graphs.dynamic_block_graph!=direct or not ex.graph_greedy):
+                or ex.decode_graphs.dynamic_block_graph!=direct or ex.mixed_block_decode!=mixed
+                or not ex.graph_greedy):
             raise RuntimeError("Unexpected executor eligibility")
         # Warm a complete identical workload on the SAME physical cache
         # and graph registry. It is never included in measured TPS.
         result["warmup"]=wave(torch,ex,b,c,work,isolated)
         result["measured"]=wave(torch,ex,b,c,work,isolated)
+        if mixed and result["measured"]["mixed_block_steps"]<=0:
+            raise RuntimeError("Mixed direct profile did not activate")
         result["warmup_parity"]=sequence_comparison(result["warmup"]["outputs"],result["measured"]["outputs"])
         result.update(status="ok",peak_allocated_mib=torch.cuda.max_memory_allocated()/MIB,
                       peak_reserved_mib=torch.cuda.max_memory_reserved()/MIB,gpu_after=gpu_snapshot())
@@ -248,11 +273,16 @@ def qualify(sweeps,candidate,reference):
     return q
 
 
-def run_case(torch,model,tok,b,c,report,persist):
+def schedule_signature(wave):
+    return [(t["kind"],t["rows"],t["decode_rows"],t["prefill_tokens"]) for t in wave["trace"]]
+
+
+def run_case(torch,model,tok,b,c,report,persist,*,mixed_ablation=False):
     work=workload(text_windows(tok,c+16,12),b,c)
     report.update(batch=b,context=c,workload_sha256=digest(work),requests=len(work),
                   prompt_lengths=[len(r["prompt"]) for r in work],caps=[r["cap"] for r in work],sweeps=[])
-    for order in (PROFILES,tuple(reversed(PROFILES))):
+    profiles=MIXED_PROFILES if mixed_ablation else PROFILES
+    for order in (profiles,tuple(reversed(profiles))):
         sweep=dict(order=list(order),arms={})
         report["sweeps"].append(sweep);persist()
         for p in order:
@@ -265,10 +295,21 @@ def run_case(torch,model,tok,b,c,report,persist):
             print("SCHEDULER_TIMING",b,c,p,m["output_tps"],m["step_kinds"],
                   "block_graph_rows",m["graph_decode_row_fraction"],
                   "isolated_steps",m["scheduler"]["isolated_steps"],
+                  "mixed_block_steps",m["mixed_block_steps"],"mixed_direct_rows",m["mixed_direct_row_fraction"],
+                  "executor_seconds",m["executor_seconds_by_kind"],
                   "p95_ttft",m["latency"]["ttft_ms"]["p95"],flush=True)
     arms=[s["arms"] for s in report["sweeps"]]
-    report["qualification"]={f"{p}_vs_{ref}":qualify(arms,p,ref) for p,ref in
-                             (("dynamic","reference"),("isolated","reference"),("isolated","dynamic"))}
+    comparisons=(("mixed","dynamic"),("mixed_isolated","isolated"),("mixed_isolated","mixed"),
+                 ("mixed","isolated")) if mixed_ablation else (
+                 ("dynamic","reference"),("isolated","reference"),("isolated","dynamic"))
+    report["qualification"]={}
+    for p,ref in comparisons:
+        q=qualify(arms,p,ref)
+        same=all(schedule_signature(s[p]["measured"])==schedule_signature(s[ref]["measured"]) for s in arms)
+        q["schedule_parity"]=same
+        if (p,ref) in (("mixed","dynamic"),("mixed_isolated","isolated")):
+            q["experiment_qualified"] &= same
+        report["qualification"][f"{p}_vs_{ref}"]=q
     print("SCHEDULER_CASE",b,c,json.dumps({k:{x:v[x] for x in
           ("speedups","speed_qualified","sequence_parity","latency_gate","experiment_qualified")}
           for k,v in report["qualification"].items()}),flush=True)
@@ -280,6 +321,7 @@ def main():
     p.add_argument("--model-path",type=Path,required=True)
     p.add_argument("--output-dir",type=Path,required=True)
     p.add_argument("--cases",nargs="+",default=["32:256","64:256","128:512"])
+    p.add_argument("--mixed-ablation",action="store_true",help="Compare mixed direct attention and isolation in a 2x2 ablation")
     a=p.parse_args()
     cases=parse_cases(a.cases)
     if a.output_dir.exists():
@@ -303,7 +345,7 @@ def main():
         ISOCLINE_INFER_MAX_DECODE_GRAPHS=str(GRAPH_CAP),ISOCLINE_INFER_GRAPH_MAX_CONTEXT="512",
         ISOCLINE_INFER_MAX_CONTEXT_PADDING_RATIO="2.0")
     settings.update({FLAG:"0",GRAPH_FLAG:"0",RAGGED_FLAG:"1",DYNAMIC_FLAG:"1",
-                     DYNAMIC_EAGER_FLAG:"0",ISOLATE:"0"})
+                     DYNAMIC_EAGER_FLAG:"0",ISOLATE:"0",MIXED_FLAG:"0"})
     env=clean_environment(os.environ,settings)
     os.environ.clear();os.environ.update(env)
     import torch
@@ -318,8 +360,8 @@ def main():
     a.output_dir.mkdir(parents=True)
     q=dict(complete=False,scope=__doc__,commit=subprocess.check_output(
         ["git","rev-parse","HEAD"],cwd=ROOT,text=True).strip(),model=str(a.model_path),
-        runtime=runtime_probe(),environment=settings,cases=[])
-    def persist(): save(a.output_dir/"dynamic_scheduler.json",q)
+        runtime=runtime_probe(),environment=settings,mixed_ablation=a.mixed_ablation,cases=[])
+    def persist(): save(a.output_dir/("mixed_scheduler.json" if a.mixed_ablation else "dynamic_scheduler.json"),q)
     persist()
     model=load_profile_model(torch,load_model,a.model_path)
     preload_cuda_extensions()
@@ -331,7 +373,7 @@ def main():
             for b,c in cases:
                 report={}
                 q["cases"].append(report);persist()
-                run_case(torch,model,tok,b,c,report,persist)
+                run_case(torch,model,tok,b,c,report,persist,mixed_ablation=a.mixed_ablation)
             q["complete"]=True
     finally:
         persist()

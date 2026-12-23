@@ -602,6 +602,19 @@ class Attention(nn.Module):
             )
         else:
             outputs = []
+            mixed=getattr(batch,"mixed_block_decode_metadata",None)
+            prefix_rows=0
+            if mixed is not None:
+                prefix_rows=mixed.table.shape[0]
+                if (not 0<prefix_rows<len(batch.segments)
+                        or any(s.start!=i or s.query_length!=1 or s.past_length<=0
+                               for i,s in enumerate(batch.segments[:prefix_rows]))):
+                    raise ValueError("Invalid mixed block-table decode prefix")
+                # Keep all QKV/MLP/out projection GEMMs packed. Only the
+                # attention step changes for independently owned decode rows.
+                # Canonical Q strides avoid recompiling for every prefill size.
+                outputs.append(decode_attention(q[:,:,:prefix_rows,:].contiguous(),
+                                                cache,layer_idx,mixed))
 
             # Coalesce adjacent equal-length cold requests only. The
             # experimental route never changes historical KV attention.
@@ -614,6 +627,10 @@ class Attention(nn.Module):
             groups = (runs(batch.segments, num_tokens) if eligible else
                       ((i, i+1, None) for i in range(len(batch.segments))))
             for first, last, width in groups:
+                if first<prefix_rows:
+                    if last>prefix_rows:
+                        raise ValueError("Prefill group overlaps mixed decode prefix")
+                    continue
                 segment = batch.segments[first]
                 if width is not None:
                     outputs.append(group_attention(q, k, v, segment.start,

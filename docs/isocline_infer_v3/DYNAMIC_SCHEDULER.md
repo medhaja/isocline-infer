@@ -50,3 +50,25 @@ may skip larger cases on 6 GB. No production defaults changed.
 Host tests cover policy, registry saturation, credit, workload accounting
 and graph counters; the real scheduler integration with a CPU fake
 executor tests progress and no dropped tokens. Owner GPU run pending.
+
+## Owner evidence (2026-12-23, e19694e)
+
+43 regression tests passed. Both orders completed at C32/256, C64/256
+and C128/512. Output TPS includes real prompt processing:
+
+| Case | Gathered control | Dynamic direct | Isolated direct |
+|---|---:|---:|---:|
+| C32/256 | 334–501 | 378–559 | 638–682 |
+| C64/256 | 324–389 | 409–457 | 658–663 |
+| C128/512 | 256–291 | 287–290 | 429–488 |
+
+C128 isolated vs gathered repeated speedup 1.674–1.677x, with direct
+graph decode-row coverage rising from 22.3% (dynamic) to 52.1%.
+C128 p95 TTFT improved from 42.6–49.1 s to 25.6–29.0 s; p95 TPOT from
+564–647 ms to 218–256 ms. Warm vs measured free-running sequences
+were identical within every arm, but cross-arm sequence parity failed.
+For example, C128 isolated had 180/192 exact sequences vs gathered;
+no production qualification. C32 and some C64 comparisons also failed
+the repeat stability gate. In C128 isolated, mixed work consumed
+25.65–29.31 s of 28.1–31.9 s executor time (~91%).
+The next experiment targets the mixed path, not pure-decode kernel TPS.

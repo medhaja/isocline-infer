@@ -66,6 +66,11 @@ class BatchedModelExecutor(PrefixModelExecutor):
             and not fp32_attention_enabled() and self.cache.block_size==16
             and torch.cuda.get_device_capability(self.device)==(8,6)
             and eligible_model(self.model,torch))
+        from isocline_infer.models.block_table_decode import MIXED_FLAG
+        self.mixed_block_decode = (self.block_table_decode
+            and os.environ.get(MIXED_FLAG,"0")=="1")
+        self.mixed_block_table_builds = 0
+        self.mixed_block_table_rows = 0
         self.block_table_builds = 0
         self.compact_metadata_builds = 0
         self.packed_metadata_builds = 0
@@ -84,6 +89,10 @@ class BatchedModelExecutor(PrefixModelExecutor):
                 stats["packed_batch_metadata"]["compact_builds"]=self.compact_metadata_builds
             if self.block_table_decode:
                 stats["packed_batch_metadata"]["block_table_builds"]=self.block_table_builds
+            if getattr(self,"mixed_block_decode",False):
+                stats["packed_batch_metadata"].update(
+                    mixed_block_table_builds=self.mixed_block_table_builds,
+                    mixed_block_table_rows=self.mixed_block_table_rows)
         if os.environ.get("ISOCLINE_INFER_BATCH_PREFILL", "off") != "off":
             from isocline_infer.models.batched_prefill import stats as prefill_stats
             stats["batched_prefill"] = prefill_stats()
@@ -134,7 +143,11 @@ class BatchedModelExecutor(PrefixModelExecutor):
                     self.block_table_builds+=1
             else:
                 batch, count = build_packed_batch(self.cache, items, self.device,
-                    include_graph_rows=(self.decode_graphs is not None and self.decode_graphs.fused_metadata))
+                    include_graph_rows=(self.decode_graphs is not None and self.decode_graphs.fused_metadata),
+                    allow_mixed_block_table=getattr(self,"mixed_block_decode",False))
+                if batch.mixed_block_decode_metadata is not None:
+                    self.mixed_block_table_builds+=1
+                    self.mixed_block_table_rows+=batch.mixed_block_decode_metadata.table.shape[0]
             self.packed_metadata_builds += 1
             self.packed_metadata_values += count
             return batch

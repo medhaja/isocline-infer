@@ -56,6 +56,10 @@ class PackedBatch:
     # Trusted physical block-table metadata, only on the opt-in eager path.
     block_decode_metadata: object | None = None
 
+    # Trusted direct attention metadata for the leading decode rows in a
+    # mixed eager batch. Never use as a whole-batch graph key.
+    mixed_block_decode_metadata: object | None = None
+
     @property
     def num_tokens(self):
         return self.input_ids.shape[1]
