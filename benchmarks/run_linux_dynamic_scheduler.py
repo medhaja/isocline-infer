@@ -1,0 +1,341 @@
+"""Actual continuous batching: mixed scheduling vs bounded decode isolation.
+
+Fixed queued burst of independent requests; real prefill/decode, natural
+greedy outputs, allocator turnover. No HTTP or competitor throughput claim.
+"""
+import argparse
+from collections import Counter
+import gc
+import json
+import math
+import os
+from pathlib import Path
+import subprocess
+import time
+from types import SimpleNamespace
+
+from benchmarks.benchmark_cross_engine import digest,save,quantile
+from benchmarks.run_linux_attention_quality import text_windows
+from benchmarks.run_linux_fp16_comparison import ROOT,configure_linux_threading
+from benchmarks.run_linux_high_batch_w8a8 import timing_gate
+from benchmarks.run_linux_scaling_preflight import pool_blocks,MIB
+from benchmarks.run_linux_dynamic_block_graph import memory_budget
+from isocline_infer.engine.decode_isolation import FLAG as ISOLATE,MAX_DEFERRALS
+from isocline_infer.models.block_table_decode import (
+    FLAG,GRAPH_FLAG,RAGGED_FLAG,DYNAMIC_FLAG,DYNAMIC_EAGER_FLAG)
+
+PROFILES=("reference","dynamic","isolated")
+GRAPH_CAP=6
+
+
+def parse_cases(values):
+    cases=tuple(tuple(map(int,v.split(":"))) for v in values)
+    if not cases or len(set(cases))!=len(cases) or any(
+            len(x)!=2 or x[0] not in (32,64,128,256) or x[1] not in (256,512) for x in cases):
+        raise ValueError("Unique 32/64/128/256:256/512 cases required")
+    return cases
+
+
+def workload(rows,b,c):
+    if b not in (32,64,128,256) or c not in (256,512) or len(rows)!=12:
+        raise ValueError("Invalid scheduler fixture")
+    # 150% of capacity, all queued before the first scheduler step.
+    # Unequal prompts/caps drive natural completion and replacement.
+    work=[]
+    for i in range(b+b//2):
+        cap=(48,64,80,96)[i%4]
+        length=c//2+(i*17)%(c-cap-c//2+1)
+        offset=(i//12)%16
+        prompt=list(rows[i%12][offset:offset+length])
+        if len(prompt)!=length or len(prompt)+cap-1>c:
+            raise ValueError("Invalid context bound")
+        work.append(dict(id=f"r{i:04d}",prompt=prompt,cap=cap))
+    return work
+
+
+def graph_delta(before,after,trace):
+    fields=("captures","replays","fallbacks","block_table_graph_replays",
+            "dynamic_eager_fallbacks","real_rows","padding_rows","dynamic_eager_real_rows")
+    out={k:after[k]-before[k] for k in fields}
+    if (any(v<0 for v in out.values()) or out["replays"]+out["fallbacks"]!=len(trace)
+            or out["replays"]!=sum(t["graph"] for t in trace)
+            or out["block_table_graph_replays"]!=sum(t["block_graph"] for t in trace)
+            or out["dynamic_eager_fallbacks"]!=sum(t["padded_eager"] for t in trace)):
+        raise RuntimeError("Executor/graph counters disagree")
+    out["direct_graph_decode_rows"]=sum(t["decode_rows"] for t in trace if t["block_graph"])
+    if any(t["block_graph"] and t["kind"]!="decode" for t in trace):
+        raise RuntimeError("Direct graph executed mixed/prefill batch")
+    out["fallback_reasons"]={k:v-before["fallback_reasons"].get(k,0)
+         for k,v in after["fallback_reasons"].items()
+         if v!=before["fallback_reasons"].get(k,0)}
+    if sum(out["fallback_reasons"].values())!=out["fallbacks"]:
+        raise RuntimeError("Fallback accounting mismatch")
+    out["keys"]=after["keys"]
+    out["registry_size"]=after["registry_size"]
+    return out
+
+
+def sequence_comparison(ref,cand):
+    if not ref or ref.keys()!=cand.keys():
+        raise ValueError("Missing or extra request outputs")
+    details=[]
+    count=0
+    for rid,x in ref.items():
+        y=cand[rid]
+        if len(x)!=len(y) or not x:
+            raise ValueError("Output budget mismatch")
+        count+=len(x)
+        positions=[i for i,(a,b) in enumerate(zip(x,y)) if a!=b]
+        if positions:
+            details.append(dict(request_id=rid,first_difference=positions[0],
+                                differing_positions=len(positions)))
+    return dict(requests=len(ref),tokens=count,exact_requests=len(ref)-len(details),
+                mismatched_requests=len(details),differing_positions=sum(d["differing_positions"] for d in details),
+                exact=not details,details=details)
+
+
+def latency_summary(rows,token_gaps):
+    result={}
+    for k in ("ttft_ms","tpot_ms","latency_ms","queue_ms"):
+        values=[r[k] for r in rows]
+        if any(v is None or not math.isfinite(v) or v<0 for v in values):
+            raise RuntimeError("Invalid request latency")
+        result[k]=dict(p50=quantile(values,.5),p95=quantile(values,.95),p99=quantile(values,.99))
+    result["intertoken_ms"]=dict(p50=quantile(token_gaps,.5),p95=quantile(token_gaps,.95),
+                                p99=quantile(token_gaps,.99))
+    return result
+
+
+def wave(torch,ex,b,c,work,isolated):
+    from isocline_infer.engine.scheduler import ContinuousBatchingScheduler
+    from isocline_infer.engine.scheduler_config import SchedulerConfig
+    from isocline_infer.engine.request import InferenceRequest
+    token_budget=max(512,b*8)
+    sc=ContinuousBatchingScheduler(ex,SimpleNamespace(stop_token_ids=set()),
+        SchedulerConfig(max_running_requests=b,max_batched_tokens=token_budget,
+                        prefill_chunk_size=128,enable_prefix_cache=False))
+    if sc.decode_isolation!=isolated:
+        raise RuntimeError("Unexpected scheduler isolation activation")
+    graph=ex.decode_graphs
+    before=graph.stats()
+    trace=[]
+    execute=ex.execute_batch
+
+    def traced(items,*,greedy=False):
+        n=sum(i.is_decode for i in items)
+        prefill=sum(len(i.token_ids) for i in items if not i.is_decode)
+        if not greedy or any(i.is_decode and len(i.token_ids)!=1 for i in items):
+            raise RuntimeError("Expected scheduler greedy single-token decode")
+        g0,d0,e0=graph.replays,graph.block_graph_replays,graph.dynamic_eager_fallbacks
+        start=time.perf_counter()
+        out=execute(items,greedy=greedy)
+        elapsed=(time.perf_counter()-start)*1000
+        trace.append(dict(kind="decode" if n==len(items) else ("mixed" if n else "prefill"),
+            rows=len(items),decode_rows=n,prefill_tokens=prefill,executor_ms=elapsed,
+            graph=graph.replays-g0,block_graph=graph.block_graph_replays-d0,
+            padded_eager=graph.dynamic_eager_fallbacks-e0))
+        return out
+
+    ex.execute_batch=traced
+    torch.cuda.synchronize()
+    start=time.perf_counter()
+    try:
+        for r in work:
+            sc.submit(InferenceRequest(r["id"],r["prompt"],max_new_tokens=r["cap"],ignore_eos=True))
+        # Bounded by actual work, including a generous guard for planned deferral.
+        step_limit=2*sum(len(r["prompt"])+r["cap"] for r in work)
+        sc.run_until_complete(max_steps=step_limit)
+        elapsed=time.perf_counter()-start
+    finally:
+        ex.execute_batch=execute
+    if not math.isfinite(elapsed) or elapsed<=0:
+        raise RuntimeError("Invalid wave time")
+    stats=sc.stats()
+    after=graph.stats()
+    g=graph_delta(before,after,trace)
+    expected=sum(r["cap"] for r in work)
+    prompts=sum(len(r["prompt"]) for r in work)
+    if (set(sc.finished)!={r["id"] for r in work} or sc.has_work
+            or stats["generated_tokens"]!=expected or stats["preemptions"]!=0
+            or stats["iterations"]!=len(trace)
+            or sum(t["prefill_tokens"] for t in trace)!=prompts
+            or sum(t["decode_rows"] for t in trace)!=expected-len(work)
+            or stats["max_isolation_streak"]>MAX_DEFERRALS
+            or stats["isolated_steps"]>g["block_table_graph_replays"]
+            or (not isolated and stats["isolated_steps"])):
+        raise RuntimeError("Scheduler wave accounting, capacity or isolation failure")
+    outputs={};metrics=[];gaps=[]
+    for r in work:
+        req=sc.finished[r["id"]]
+        if (req.state is not None or req.finish_reason!="length" or len(req.output_tokens)!=r["cap"]
+                or len(req.token_times)!=r["cap"] or req.computed_work!=len(r["prompt"])+r["cap"]-1):
+            raise RuntimeError("Request did not finish its exact budget")
+        outputs[r["id"]]=req.output_tokens
+        metrics.append(req.metrics())
+        gaps.extend((v-u)*1000 for u,v in zip(req.token_times,req.token_times[1:]))
+    ex.clear_prefix_cache()
+    ex.cache.allocator.check_invariants()
+    if ex.cache.requests or ex.cache.allocator.num_free!=ex.cache.num_blocks:
+        raise RuntimeError("Leaked request or KV blocks")
+    hist=Counter(t["kind"] for t in trace)
+    decode_rows=expected-len(work)
+    return dict(status="ok",elapsed_seconds=elapsed,output_tps=expected/elapsed,
+        prompt_tps=prompts/elapsed,prompt_tokens=prompts,output_tokens=expected,
+        completed=len(work),token_budget=token_budget,scheduler=stats,graph=g,
+        graph_decode_row_fraction=g["direct_graph_decode_rows"]/decode_rows,
+        step_kinds=dict(hist),latency=latency_summary(metrics,gaps),
+        output_sha256=digest(outputs),outputs=outputs,request_metrics=metrics,trace=trace)
+
+
+def run_arm(torch,model,b,c,work,profile):
+    from isocline_infer.engine.batch_executor import BatchedModelExecutor
+    from benchmarks.run_linux_g32_mlp_model import release
+    from benchmarks.run_gpu_roofline import gpu_snapshot
+    direct=profile!="reference"
+    isolated=profile=="isolated"
+    os.environ.update({FLAG:str(int(direct)),GRAPH_FLAG:str(int(direct)),
+        RAGGED_FLAG:"1",DYNAMIC_FLAG:"1",DYNAMIC_EAGER_FLAG:str(int(direct)),
+        ISOLATE:str(int(isolated))})
+    torch.cuda.empty_cache()
+    free,_=torch.cuda.mem_get_info()
+    # Same admission bound for every arm, accounting for dynamic scratch
+    # pool duplication and a conservative margin for six greedy captures.
+    mem=memory_budget(b,c,free,True)
+    mem["headroom_mib"]+=512
+    mem["admitted"]=mem["estimated_pool_peak_mib"]+mem["headroom_mib"]<=mem["free_before_mib"]
+    result=dict(profile=profile,memory_budget=mem,gpu_before=gpu_snapshot())
+    if not mem["admitted"]:
+        result["status"]="skipped_memory_budget"
+        return result
+    ex=None
+    try:
+        torch.cuda.reset_peak_memory_stats()
+        ex=BatchedModelExecutor(model,num_blocks=pool_blocks(b,c),block_size=16)
+        if (ex.block_table_decode!=direct or ex.decode_graphs is None
+                or ex.decode_graphs.dynamic_block_graph!=direct or not ex.graph_greedy):
+            raise RuntimeError("Unexpected executor eligibility")
+        # Warm a complete identical workload on the SAME physical cache
+        # and graph registry. It is never included in measured TPS.
+        result["warmup"]=wave(torch,ex,b,c,work,isolated)
+        result["measured"]=wave(torch,ex,b,c,work,isolated)
+        result["warmup_parity"]=sequence_comparison(result["warmup"]["outputs"],result["measured"]["outputs"])
+        result.update(status="ok",peak_allocated_mib=torch.cuda.max_memory_allocated()/MIB,
+                      peak_reserved_mib=torch.cuda.max_memory_reserved()/MIB,gpu_after=gpu_snapshot())
+        return result
+    finally:
+        if ex is not None:
+            release(ex,list(ex.cache.requests.values()))
+            del ex
+        gc.collect();torch.cuda.empty_cache()
+
+
+def qualify(sweeps,candidate,reference):
+    matched=[{name:dict(status=s[p]["status"],executor_output_tps=s[p]["measured"]["output_tps"])
+              for name,p in (("reference",reference),("candidate",candidate))} for s in sweeps]
+    q=timing_gate(matched,"candidate",profiles=("reference","candidate"))
+    parity=[sequence_comparison(s[reference]["measured"]["outputs"],s[candidate]["measured"]["outputs"])
+            for s in sweeps]
+    q["sequence_comparisons"]=parity
+    q["sequence_parity"]=all(x["exact"] for x in parity)
+    q["warmup_parity"]=all(s[p]["warmup_parity"]["exact"] for s in sweeps for p in (reference,candidate))
+    ratios=[{k:s[candidate]["measured"]["latency"][k]["p95"]/
+            max(1e-9,s[reference]["measured"]["latency"][k]["p95"]) for k in ("ttft_ms","tpot_ms")}
+            for s in sweeps]
+    q["p95_latency_ratios"]=ratios
+    q["latency_gate"]=all(max(x.values())<=1.15 for x in ratios)
+    q["experiment_qualified"]=q["speed_qualified"] and q["sequence_parity"] and q["warmup_parity"] and q["latency_gate"]
+    q["production_qualified"]=False
+    return q
+
+
+def run_case(torch,model,tok,b,c,report,persist):
+    work=workload(text_windows(tok,c+16,12),b,c)
+    report.update(batch=b,context=c,workload_sha256=digest(work),requests=len(work),
+                  prompt_lengths=[len(r["prompt"]) for r in work],caps=[r["cap"] for r in work],sweeps=[])
+    for order in (PROFILES,tuple(reversed(PROFILES))):
+        sweep=dict(order=list(order),arms={})
+        report["sweeps"].append(sweep);persist()
+        for p in order:
+            r=run_arm(torch,model,b,c,work,p)
+            sweep["arms"][p]=r;persist()
+            if r["status"]!="ok":
+                print("SCHEDULER_SKIP",b,c,p,r["memory_budget"],flush=True)
+                return
+            m=r["measured"]
+            print("SCHEDULER_TIMING",b,c,p,m["output_tps"],m["step_kinds"],
+                  "block_graph_rows",m["graph_decode_row_fraction"],
+                  "isolated_steps",m["scheduler"]["isolated_steps"],
+                  "p95_ttft",m["latency"]["ttft_ms"]["p95"],flush=True)
+    arms=[s["arms"] for s in report["sweeps"]]
+    report["qualification"]={f"{p}_vs_{ref}":qualify(arms,p,ref) for p,ref in
+                             (("dynamic","reference"),("isolated","reference"),("isolated","dynamic"))}
+    print("SCHEDULER_CASE",b,c,json.dumps({k:{x:v[x] for x in
+          ("speedups","speed_qualified","sequence_parity","latency_gate","experiment_qualified")}
+          for k,v in report["qualification"].items()}),flush=True)
+    persist()
+
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--model-path",type=Path,required=True)
+    p.add_argument("--output-dir",type=Path,required=True)
+    p.add_argument("--cases",nargs="+",default=["32:256","64:256","128:512"])
+    a=p.parse_args()
+    cases=parse_cases(a.cases)
+    if a.output_dir.exists():
+        p.error("Fresh output directory required")
+    configure_linux_threading()
+    from run_isocline_infer_v2 import plan,clean_environment
+    from benchmarks.run_linux_tuned_w8a8 import overrides
+    from benchmarks.run_linux_fused_w8a8_ablation import runtime_probe
+    from benchmarks.profile_linux_smooth_w8a8 import load_profile_model
+    settings=plan("small-fp16",model_path=a.model_path)["environment"]
+    settings.update(overrides("tuned"))
+    settings.update(ISOCLINE_INFER_BATCHED_GRAPH="1",ISOCLINE_INFER_PADDED_GRAPH="0",
+        ISOCLINE_INFER_HIGH_CONCURRENCY_GRAPH="1",ISOCLINE_INFER_GRAPH_GREEDY="1",
+        ISOCLINE_INFER_FUSED_GRAPH_METADATA="0",ISOCLINE_INFER_PACKED_BATCH_METADATA="1",
+        ISOCLINE_INFER_COMPACT_DECODE_METADATA="1",ISOCLINE_INFER_VECTORIZED_DECODE="1",
+        ISOCLINE_INFER_CHUNKED_DECODE="1",ISOCLINE_INFER_CHUNKED_DECODE_ALIGNMENT="1",
+        ISOCLINE_INFER_COLD_PREFILL_GRAPH="0",ISOCLINE_INFER_W8A8_MODE="off",
+        ISOCLINE_INFER_W8A8_GRAPH_PLAN="",ISOCLINE_INFER_EXPERIMENTAL_DECODE="off",
+        ISOCLINE_INFER_ATTENTION_PRECISION="legacy",ISOCLINE_INFER_PACKED_QKV="0",
+        ISOCLINE_INFER_PROFILE="0",ISOCLINE_INFER_REUSE_GRAPH_METADATA="1",
+        ISOCLINE_INFER_MAX_DECODE_GRAPHS=str(GRAPH_CAP),ISOCLINE_INFER_GRAPH_MAX_CONTEXT="512",
+        ISOCLINE_INFER_MAX_CONTEXT_PADDING_RATIO="2.0")
+    settings.update({FLAG:"0",GRAPH_FLAG:"0",RAGGED_FLAG:"1",DYNAMIC_FLAG:"1",
+                     DYNAMIC_EAGER_FLAG:"0",ISOLATE:"0"})
+    env=clean_environment(os.environ,settings)
+    os.environ.clear();os.environ.update(env)
+    import torch
+    from transformers import AutoTokenizer
+    from isocline_infer.models.weight_loader import load_model
+    from isocline_infer.kernels.preload import preload_cuda_extensions
+    from isocline_infer.models.block_table_decode import eligible_model
+    torch.set_num_threads(1);torch.set_num_interop_threads(1)
+    torch.backends.cuda.matmul.allow_tf32=False
+    if not torch.cuda.is_available() or torch.cuda.get_device_capability(0)!=(8,6):
+        raise RuntimeError("SM86 CUDA required")
+    a.output_dir.mkdir(parents=True)
+    q=dict(complete=False,scope=__doc__,commit=subprocess.check_output(
+        ["git","rev-parse","HEAD"],cwd=ROOT,text=True).strip(),model=str(a.model_path),
+        runtime=runtime_probe(),environment=settings,cases=[])
+    def persist(): save(a.output_dir/"dynamic_scheduler.json",q)
+    persist()
+    model=load_profile_model(torch,load_model,a.model_path)
+    preload_cuda_extensions()
+    if not eligible_model(model,torch):
+        raise RuntimeError("Expected ordinary FP16 SM86 Qwen2.5-0.5B")
+    tok=AutoTokenizer.from_pretrained(str(a.model_path),local_files_only=True)
+    try:
+        with torch.inference_mode():
+            for b,c in cases:
+                report={}
+                q["cases"].append(report);persist()
+                run_case(torch,model,tok,b,c,report,persist)
+            q["complete"]=True
+    finally:
+        persist()
+
+
+if __name__=="__main__":
+    main()

@@ -1,4 +1,5 @@
 import time
+import os
 
 from collections import deque
 
@@ -51,6 +52,15 @@ class ContinuousBatchingScheduler:
         self.total_scheduled_requests = 0
 
         self.peak_running_requests = 0
+        from isocline_infer.engine.decode_isolation import FLAG
+        self.decode_isolation = (os.environ.get(FLAG,"0")=="1"
+            and getattr(executor,"block_table_decode",False)
+            and getattr(getattr(executor,"decode_graphs",None),"dynamic_block_graph",False)
+            and getattr(executor,"graph_greedy",False))
+        self.isolation_streak = 0
+        self.max_isolation_streak = 0
+        self.isolated_steps = 0
+        self.deferred_prefill_tokens = 0
 
     def submit(self, request: InferenceRequest):
 
@@ -390,6 +400,19 @@ class ContinuousBatchingScheduler:
 
             items, requests = self._recover_progress()
 
+        deferred = 0
+        if self.decode_isolation:
+            from isocline_infer.engine.decode_isolation import isolated_indices
+            selected=isolated_indices(items,self.executor.decode_graphs,
+                self.executor.cache.block_size,self.isolation_streak,
+                greedy=self.executor.graph_greedy)
+            if selected is not None:
+                deferred=sum(len(item.token_ids) for item in items if not item.is_decode)
+                # Planning is side-effect free. The retained decode subset
+                # is already within the validated token and block budgets.
+                items=[items[i] for i in selected]
+                requests=[requests[i] for i in selected]
+
         now = time.perf_counter()
 
         for request in requests:
@@ -403,6 +426,13 @@ class ContinuousBatchingScheduler:
                   if greedy else self.executor.execute_batch(items))
 
         self.iterations += 1
+        if self.decode_isolation:
+            from isocline_infer.engine.decode_isolation import next_streak
+            self.isolation_streak=next_streak(self.isolation_streak,
+                isolated=bool(deferred),has_prefill=any(not item.is_decode for item in items))
+            self.max_isolation_streak=max(self.max_isolation_streak,self.isolation_streak)
+            self.isolated_steps+=int(bool(deferred))
+            self.deferred_prefill_tokens+=deferred
 
         scheduled_tokens = sum(
             len(item.token_ids)
@@ -538,6 +568,10 @@ class ContinuousBatchingScheduler:
             "generated_tokens": self.total_generated_tokens,
 
             "preemptions": self.total_preemptions,
+            "decode_isolation_enabled": self.decode_isolation,
+            "isolated_steps": self.isolated_steps,
+            "deferred_prefill_tokens": self.deferred_prefill_tokens,
+            "max_isolation_streak": self.max_isolation_streak,
 
             "peak_running_requests": (
                 self.peak_running_requests

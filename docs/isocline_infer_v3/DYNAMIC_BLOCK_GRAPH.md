@@ -87,3 +87,15 @@ The matched eager timings include temporary metadata setup; graph
 timings include static metadata updates and output cloning. This is a
 comparison of complete executor paths, not a pure CUDA launch-overhead
 measurement. Do not silently discard outliers from measured sweeps.
+
+### Owner matched-shape validation (2026-12-23, 629892e)
+
+37 tests passed. All five cases passed the complete 15-step matched-padded
+eager vs graph FP16 full-logit hash gate (8,249 real rows total), including
+all greedy outputs and full/greedy consistency. Repeated graph speedups
+over matched padded eager: 2.39–2.67x (C32/256), 2.20–2.21x (C64/256),
+1.53–1.63x (C128/256), 1.15–1.16x (C256/256), 1.39–1.52x (C128/512).
+Peak 11,168.5 executor TPS in this experiment. C128/512 passed all
+experimental gates; other shapes still differed vs exact-row or gathered
+reference. The warmed C128/512 exact direct eager timing was unstable,
+so its graph/eager speedup remains unqualified. No production promotion.
