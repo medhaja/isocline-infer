@@ -15,12 +15,29 @@ PROFILES = {
     "small-fp16": ("0.5b", "fp16", "fp16", "legacy", 512, 32),
     "small-int8": ("0.5b", "int8", "fp16", "legacy", 512, 32),
     "small-int4": ("0.5b", "int4", "fp16", "legacy", 512, 32),
+    "small-fast": ("0.5b", "fp16", "fp16", "legacy", 512, 256),
     "small-mixed-kv": ("0.5b", "int4", "k8g8_v4a16", "legacy", 512, 32),
     "small-gptq": ("0.5b", "checkpoint", "fp16", "legacy", 512, 32),
     # Conservative serial admission: M9 1.5B long C4 token drift.
     "medium-int4": ("1.5b", "int4_stream", "fp16", "fp32", 512, 1),
     "large-int4": ("3b", "int4_stream", "fp16", "legacy", 2048, 4),
 }
+# "small-fast" on top of "small-fp16": the settings measured on Linux by
+# benchmarks/run_linux_step_trace.py (order "overlap"). Up to 256 requests at
+# once and 512 tokens each; longer requests would leave the tested fast path.
+FAST_ENVIRONMENT = {"ISOCLINE_INFER_"+k: v for k,v in dict(
+    INT8_GATE_UP="1", FP16_ACCUMULATION="all", OVERLAP="1", STREAM_FLUSH_MS="50.0", STEP_TRACE="",
+    PADDED_GRAPH="0", HIGH_CONCURRENCY_GRAPH="1", MAX_CONTEXT_PADDING_RATIO="2.0", MAX_DECODE_GRAPHS="9",
+    PACKED_BATCH_METADATA="1", COMPACT_DECODE_METADATA="1", CHUNKED_DECODE="1", CHUNKED_DECODE_ALIGNMENT="1",
+    BLOCK_TABLE_GQA="1", BLOCK_TABLE_GQA_GRAPH="1", EXPERIMENTAL_RAGGED_BLOCK_GRAPH="1",
+    EXPERIMENTAL_DYNAMIC_BLOCK_GRAPH="1", EXPERIMENTAL_DYNAMIC_EAGER_FALLBACK="1",
+    EXPERIMENTAL_GRAPH_COVERAGE="complete", EXPERIMENTAL_MIXED_BLOCK_GQA="1", EXPERIMENTAL_MIXED_PREFILL="1",
+    EXPERIMENTAL_EXTENDED_PREFILL="1", EXPERIMENTAL_PREFILL_ROPE="fused", EXPERIMENTAL_DECODE_ISOLATION="0",
+    EXPERIMENTAL_EXACT_FALLBACK_GRAPHS="0", EXPERIMENTAL_DECODE_ROPE="off", FUSED_GRAPH_METADATA="0",
+    PACKED_QKV="0", COLD_PREFILL_GRAPH="0", BATCH_PREFILL="off", EXPERIMENTAL_DECODE="off", W8A8_MODE="off",
+    W8A8_GRAPH_PLAN="", IDLE_COALESCE_MS="0").items()}
+FAST_CONFIG = dict(num_blocks=8448, max_batched_tokens=2048, max_pending_requests=512, max_stream_buffer=512,
+                   max_prompt_tokens=448, max_output_tokens=448, max_total_tokens=512, enable_prefix_cache=False)
 GEOMETRY = {"0.5b": (24, 896, 14, 2, 64),
             "1.5b": (28, 1536, 12, 2, 128),
             "3b": (36, 2048, 16, 2, 128)}
@@ -99,7 +116,11 @@ def plan(profile, model_path=None, dispatch="int4_dispatch_sm86_g64.json",
                   max_stream_buffer=64,max_prompt_tokens=4096 if small else (2048 if size=="1.5b" else 1400),
                   max_output_tokens=1024 if small else 64,request_timeout_seconds=180.,
                   enable_prefix_cache=small)
-    return dict(profile=profile,model_size=size,config=config,environment=env)
+    fast = profile == "small-fast"
+    if fast:
+        env.update(FAST_ENVIRONMENT)
+        config.update(FAST_CONFIG)
+    return dict(profile=profile,model_size=size,config=config,environment=env,engine_process=fast)
 
 
 def clean_environment(base, overrides):
@@ -198,7 +219,7 @@ def main():
         p=plan(a.profile,a.model_path,a.dispatch,a.checkpoint,a.port)
     except (OSError,ValueError,KeyError,TypeError) as exc:
         parser.error(str(exc))
-    p["engine_process"]=a.engine_process
+    p["engine_process"]=p.get("engine_process",False) or a.engine_process
     if a.startup_trace:
         p["environment"]["ISOCLINE_INFER_STARTUP_TRACE"] = "1"
     print(json.dumps(p,indent=2),flush=True)

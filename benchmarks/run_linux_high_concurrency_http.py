@@ -32,7 +32,7 @@ MIB=1024**2
 
 def geometry(concurrency,length,cap):
     if (concurrency not in WIDTHS or not 128<=length<=384
-            or not 1<=cap<=128 or length+cap>512):
+            or not 1<=cap<=384 or length+cap>512):
         raise ValueError("Expected C32/64/128/256, prompt 128..384 and total <=512")
     # Size from the worst-case simultaneous live histories, not sampled
     # GPU usage. Allow a block of slack per admitted sequence.
@@ -297,10 +297,10 @@ def main():
     env=dict(os.environ,HF_HUB_OFFLINE="1",TRANSFORMERS_OFFLINE="1")
     env.pop("CUDA_LAUNCH_BLOCKING",None)
     runtimes={"client":probe(sys.executable,env,"vllm" if "vllm" in a.engines else None)}
-    # Bound the admission estimate before loading model/duplicating the
-    # KV pool for graph scratch. This is not a guarantee against other
+    # Bound the admission estimate before loading the model: KV pool, graph
+    # scratch, FP16 and INT8 weights, and workspace. This is not a guarantee against other
     # processes or graph-workspace peaks. Keep fixed request geometry.
-    g["estimated_isocline_startup_mib"]=2*g["kv_mib"]+24+1200+1536
+    g["estimated_isocline_startup_mib"]=g["kv_mib"]+24+1200+200+1536
     if any(e in ISO for e in a.engines) and g["estimated_isocline_startup_mib"]>runtimes["client"]["free_mib"]:
         p.error("Conservative Isocline VRAM admission failed; explicitly choose lower concurrency or context")
     if "vllm" in a.engines and runtimes["client"]["vllm"]!="0.9.1":

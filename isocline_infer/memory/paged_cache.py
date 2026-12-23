@@ -67,9 +67,13 @@ class PagedKVCache:
         blocks = (slots + self.block_size - 1) // self.block_size
         shape = list(self.keys.shape)
         shape[1] = self.num_blocks + blocks
-        keys = torch.empty(shape, device=self.device, dtype=self.dtype)
-        values = torch.empty_like(keys)
-        self.keys, self.values = keys, values
+        # Nothing is stored yet, so free the old pool first instead of briefly
+        # holding both. That doubled the memory needed at startup.
+        self.keys = self.values = None
+        if self.device.type == "cuda":
+            torch.cuda.empty_cache()
+        self.keys = torch.empty(shape, device=self.device, dtype=self.dtype)
+        self.values = torch.empty_like(self.keys)
         self.graph_scratch_slots = blocks * self.block_size
         return torch.arange(
             self.num_blocks * self.block_size,

@@ -289,6 +289,16 @@ class InferenceWorker:
                 "invalid_request"
             )
 
+        if 0 < self.config.max_total_tokens < (
+            prompt_length + handle.max_new_tokens
+        ):
+
+            raise InferenceError(
+                "Prompt and output together exceed the limit of "
+                f"{self.config.max_total_tokens} tokens",
+                "invalid_request"
+            )
+
         required = (
             prompt_length
             + handle.max_new_tokens

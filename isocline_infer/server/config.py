@@ -36,3 +36,6 @@ class ServerConfig:
 
     # Enable automatic prefix reuse across requests.
     enable_prefix_cache: bool = True
+
+    # Limit on prompt plus output tokens per request; 0 means no extra limit.
+    max_total_tokens: int = 0

@@ -12,12 +12,12 @@ def arg(cmd,name):return cmd[cmd.index(name)+1]
 class Host(unittest.TestCase):
     def test_geometry_exact_block_rounding(self):
         for c in (32,64,128,256):
-            for p,o in ((128,32),(129,33),(384,128)):
+            for p,o in ((128,32),(129,33),(384,128),(128,384)):
                 g=geometry(c,p,o)
                 self.assertEqual(g["blocks"],c*((p+o+15)//16+1))
                 self.assertEqual(g["slots"],16*g["blocks"])
                 self.assertEqual(g["kv_mib"],g["slots"]*12288/1024**2)
-        for args in ((16,128,32),(256,385,128),(256,128,0),(128,128,129)):
+        for args in ((16,128,32),(256,385,128),(256,128,0),(128,128,385),(128,256,257)):
             with self.assertRaises(ValueError):geometry(*args)
 
     def test_option_validation(self):
