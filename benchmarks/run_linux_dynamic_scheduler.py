@@ -322,7 +322,10 @@ def main():
     p.add_argument("--output-dir",type=Path,required=True)
     p.add_argument("--cases",nargs="+",default=["32:256","64:256","128:512"])
     p.add_argument("--mixed-ablation",action="store_true",help="Compare mixed direct attention and isolation in a 2x2 ablation")
+    p.add_argument("--mixed-parity-audit",action="store_true",help="Same-history mixed attention numerical isolation (not a speed benchmark)")
     a=p.parse_args()
+    if a.mixed_ablation and a.mixed_parity_audit:
+        p.error("Choose one mixed experiment")
     cases=parse_cases(a.cases)
     if a.output_dir.exists():
         p.error("Fresh output directory required")
@@ -360,8 +363,13 @@ def main():
     a.output_dir.mkdir(parents=True)
     q=dict(complete=False,scope=__doc__,commit=subprocess.check_output(
         ["git","rev-parse","HEAD"],cwd=ROOT,text=True).strip(),model=str(a.model_path),
-        runtime=runtime_probe(),environment=settings,mixed_ablation=a.mixed_ablation,cases=[])
-    def persist(): save(a.output_dir/("mixed_scheduler.json" if a.mixed_ablation else "dynamic_scheduler.json"),q)
+        runtime=runtime_probe(),environment=settings,mixed_ablation=a.mixed_ablation,
+        mixed_parity_audit=a.mixed_parity_audit,cases=[])
+    filename=("mixed_parity.json" if a.mixed_parity_audit else
+              "mixed_scheduler.json" if a.mixed_ablation else "dynamic_scheduler.json")
+    if a.mixed_parity_audit:
+        q["scope"]="Same-history mixed attention audit; measured wave time is not serving throughput."
+    def persist(): save(a.output_dir/filename,q)
     persist()
     model=load_profile_model(torch,load_model,a.model_path)
     preload_cuda_extensions()
@@ -373,7 +381,11 @@ def main():
             for b,c in cases:
                 report={}
                 q["cases"].append(report);persist()
-                run_case(torch,model,tok,b,c,report,persist,mixed_ablation=a.mixed_ablation)
+                if a.mixed_parity_audit:
+                    from benchmarks.run_linux_mixed_parity import run_case as audit_case
+                    audit_case(torch,model,tok,b,c,report,persist)
+                else:
+                    run_case(torch,model,tok,b,c,report,persist,mixed_ablation=a.mixed_ablation)
             q["complete"]=True
     finally:
         persist()
