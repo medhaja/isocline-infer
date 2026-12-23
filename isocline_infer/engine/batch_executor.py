@@ -15,6 +15,7 @@ from isocline_infer.engine.prefix_executor import (
 
 
 from isocline_infer.engine.batched_graph import BatchedDecodeGraphs
+from isocline_infer.engine.overlap import to_device
 
 
 class BatchedModelExecutor(PrefixModelExecutor):
@@ -237,9 +238,32 @@ class BatchedModelExecutor(PrefixModelExecutor):
             segments=segments
         )
 
+    def queue_read(self, tokens):
+        """Queue the copy of a step's tokens to the CPU; read_tokens() waits."""
+        if self.device.type != "cuda":
+            return tokens, None
+        host = torch.empty(tokens.shape, dtype=tokens.dtype, pin_memory=True)
+        host.copy_(tokens, non_blocking=True)
+        # Sleep instead of spinning: the next step is already queued, so a
+        # slightly late wakeup does not leave the GPU idle.
+        event = torch.cuda.Event(blocking=True)
+        event.record()
+        return host, event
+
+    def read_tokens(self, handle):
+        host, event = handle
+        if event is not None:
+            event.synchronize()
+        return host.tolist()
+
     @torch.inference_mode()
-    def execute_batch(self, items, *, greedy=False):
-        """Return one logits row per item, or one token ID per item in greedy mode."""
+    def execute_batch(self, items, *, greedy=False, feed=None, wait=True):
+        """Return one logits row per item, or one token ID per item in greedy mode.
+
+        `feed` is (tokens, rows, positions): input tokens still on the GPU, to
+        copy from `tokens[rows]` into the packed batch at `positions`.
+        With wait=False the step is only queued; see engine/overlap.py.
+        """
 
         if self.failed:
             raise RuntimeError("Executor is invalidated")
@@ -306,6 +330,12 @@ class BatchedModelExecutor(PrefixModelExecutor):
 
             reserve_done = time.perf_counter() if profile else 0.0
             batch = self.build_batch(items)
+            if feed is not None:
+                source, rows, positions = feed
+                index = to_device(rows + positions, self.device)
+                batch.input_ids[0].index_copy_(
+                    0, index[len(rows):], source.index_select(0, index[:len(rows)])
+                )
             build_done = time.perf_counter() if profile else 0.0
 
             graph_kwargs = {}
@@ -325,7 +355,8 @@ class BatchedModelExecutor(PrefixModelExecutor):
             forward_done = time.perf_counter() if profile else 0.0
 
             # Correctness-first synchronization.
-            torch.cuda.synchronize(self.device)
+            if wait:
+                torch.cuda.synchronize(self.device)
             sync_done = time.perf_counter() if profile else 0.0
 
         except Exception:

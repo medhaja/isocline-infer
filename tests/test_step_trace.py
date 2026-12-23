@@ -49,3 +49,10 @@ def test_trace_file(tmp_path):
     rows = [json.loads(x) for x in (tmp_path / "s.jsonl").read_text().splitlines()]
     assert [r["gap_ms"] for r in rows] == [0, 2, 0]
     assert rows[0]["host_ms"] == pytest.approx(3) and rows[0]["events"] == 3
+
+
+def test_identical_reply_share():
+    from benchmarks.run_linux_step_trace import same_replies
+    run = lambda *h: dict(rows=[dict(text_sha256=x) for x in h])
+    assert same_replies([run("a", "b"), run("c", "d")], [run("a", "x"), run("c", "d")]) == .75
+    assert same_replies([dict(rows=[dict(error="x")])], [dict(rows=[dict(error="x")])]) == 0

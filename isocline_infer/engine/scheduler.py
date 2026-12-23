@@ -1,6 +1,8 @@
 import time
 import os
 
+from isocline_infer.engine import overlap
+
 from collections import deque
 
 import torch
@@ -57,6 +59,10 @@ class ContinuousBatchingScheduler:
             and getattr(executor,"block_table_decode",False)
             and getattr(getattr(executor,"decode_graphs",None),"dynamic_block_graph",False)
             and getattr(executor,"graph_greedy",False))
+        self.overlap = overlap.enabled()
+        self.queued = None
+        if self.overlap and (self.decode_isolation or not getattr(executor,"graph_greedy",False)):
+            raise ValueError("Overlap needs greedy graph execution without decode isolation")
         self.isolation_streak = 0
         self.max_isolation_streak = 0
         self.isolated_steps = 0
@@ -254,8 +260,9 @@ class ContinuousBatchingScheduler:
 
             if request.is_decode:
 
-                # Exactly one token is pending: the last one generated.
-                tokens = request.output_tokens[-1:]
+                # Exactly one token is pending: the last one generated. If it
+                # is still on the GPU, a placeholder is replaced there.
+                tokens = [0] if request.inflight else request.output_tokens[-1:]
 
             else:
 
@@ -286,6 +293,8 @@ class ContinuousBatchingScheduler:
             )
 
             request.state = None
+
+        request.inflight = 0
 
         self.running.pop(
             request.request_id,
@@ -336,6 +345,8 @@ class ContinuousBatchingScheduler:
         )
 
         request.state = None
+
+        request.inflight = 0
 
         self.running.pop(request.request_id)
 
@@ -398,6 +409,9 @@ class ContinuousBatchingScheduler:
 
         if not self.has_work:
             return []
+
+        if self.overlap:
+            return self._step_overlapped()
 
         self._admit_waiting()
 
@@ -543,6 +557,178 @@ class ContinuousBatchingScheduler:
             ):
 
                 self._finish(request, "length")
+
+        return events
+
+    def _step_overlapped(self):
+        """Queue the next step, then read the one before it."""
+
+        previous, self.queued = self.queued, None
+
+        self._admit_waiting()
+
+        # Requests whose last token is already being computed need no more work.
+        candidates = [
+            r for r in self.running.values()
+            if len(r.output_tokens) + r.inflight < r.max_new_tokens
+        ]
+
+        if candidates:
+
+            items, requests = self._plan_batch(candidates)
+
+            # Preempting is only allowed with nothing queued. Otherwise read
+            # the running step first; it may finish requests and free blocks.
+            if not items and previous is None:
+
+                items, requests = self._recover_progress()
+
+            if items:
+
+                self.queued = self._queue_step(items, requests, previous)
+
+        if previous is None:
+
+            return []
+
+        events = self._read_step(previous)
+
+        if not self.running:
+
+            # Only discarded rows are left in the queued step.
+            self.queued = None
+
+        return events
+
+    def _queue_step(self, items, requests, previous):
+
+        now = time.perf_counter()
+
+        rows, positions, offset = [], [], 0
+
+        for item, request in zip(items, requests):
+
+            if request.first_scheduled_time is None:
+
+                request.first_scheduled_time = now
+
+            if request.inflight:
+
+                rows.append(previous.row[request.request_id])
+
+                positions.append(offset)
+
+            offset += len(item.token_ids)
+
+        tokens = self.executor.execute_batch(
+            items,
+            greedy=True,
+            feed=(previous.tokens, rows, positions) if rows else None,
+            wait=False
+        )
+
+        handle = self.executor.queue_read(tokens)
+
+        self.iterations += 1
+
+        self.total_scheduled_tokens += offset
+
+        self.total_scheduled_requests += len(items)
+
+        samples = []
+
+        for row, (item, request) in enumerate(zip(items, requests)):
+
+            request.computed_work += len(item.token_ids)
+
+            # Intermediate prefill chunks do not generate output tokens.
+            if request.pending_tokens == 0:
+
+                request.inflight += 1
+
+                samples.append((row, request, request.state))
+
+        return overlap.RunningStep(
+            items, requests, tokens, handle, samples,
+            getattr(self.executor, "last_profile", None)
+        )
+
+    def _read_step(self, step):
+
+        wait_start = time.perf_counter()
+
+        token_ids = self.executor.read_tokens(step.handle)
+
+        ready_time = time.perf_counter()
+
+        if step.profile is not None:
+
+            # Report the step that just finished, with this call's CPU phases.
+            current = self.queued.profile if self.queued else {}
+
+            self.executor.last_profile = {
+                **step.profile,
+                "forward_host_ms": current.get("forward_host_ms", 0.),
+                "sync_wait_ms": (ready_time - wait_start) * 1000
+            }
+
+        events = []
+
+        finished = []
+
+        for row, request, state in step.samples:
+
+            # Finished, cancelled or preempted since this step was queued.
+            if request.state is not state:
+
+                continue
+
+            token_id = token_ids[row]
+
+            request.inflight -= 1
+
+            request.output_tokens.append(token_id)
+
+            request.token_times.append(ready_time)
+
+            self.total_generated_tokens += 1
+
+            if request.first_token_time is None:
+
+                request.first_token_time = ready_time
+
+            events.append((request.request_id, token_id))
+
+            if (
+                not request.ignore_eos
+                and token_id in self.tokenizer.stop_token_ids
+            ):
+
+                finished.append((request, "stop"))
+
+            elif len(request.output_tokens) >= request.max_new_tokens:
+
+                finished.append((request, "length"))
+
+        if self.config.enable_prefix_cache:
+
+            for item, request in zip(step.items, step.requests):
+
+                # Every committed token is known by now, including the input
+                # of the queued step: it is the token appended above.
+                if (
+                    request.state is item.state
+                    and self.executor.prefix.needs_publish(request.state)
+                ):
+
+                    self.executor.prefix.publish(
+                        request.state,
+                        request.known_tokens[:request.computed_length]
+                    )
+
+        for request, reason in finished:
+
+            self._finish(request, reason)
 
         return events
 

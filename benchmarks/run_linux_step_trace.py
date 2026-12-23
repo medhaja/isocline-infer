@@ -15,8 +15,9 @@ import time
 from benchmarks.run_linux_fp16_comparison import ROOT
 
 # Server settings to compare; list them A B B A so slow drift cancels out.
-SERVERS = {"one": [], "two": ["--engine-process"], "int8": ["--engine-process", "--int8-gate-up"]}
-ORDER = ("two", "int8", "int8", "two")
+SERVERS = {"one": [], "two": ["--engine-process"], "int8": ["--engine-process", "--int8-gate-up"],
+           "overlap": ["--engine-process", "--int8-gate-up", "--overlap"]}
+ORDER = ("int8", "overlap", "overlap", "int8")
 GPU_FIELDS = ("clocks.sm", "clocks.mem", "power.draw", "temperature.gpu", "clocks_throttle_reasons.active")
 POWER_CAP, THERMAL, HARDWARE = 0x4, 0x20 | 0x40, 0x8 | 0x80
 
@@ -153,17 +154,32 @@ def describe(steps, samples):
 def show(rows):
     f = lambda v, spec: "   -" if v is None else format(v, spec)
     print("\nAverage ms per step. gap = between steps, host = scheduling, launch = submitting GPU work, wait = waiting for GPU")
-    print(f"{'server':>6} {'tok/s':>6} | {'decode':>6} {'gap':>5} {'host':>5} {'launch':>6} {'wait':>5} | "
+    print(f"{'server':>7} {'tok/s':>6} | {'decode':>6} {'gap':>5} {'host':>5} {'launch':>6} {'wait':>5} | "
           f"{'prompt':>6} {'gap':>5} {'host':>5} {'launch':>6} {'wait':>6} | {'gc_ms':>5} {'new kernels':>11} | {'cpuMHz':>6} {'cpuC':>4} "
           f"{'gpuMHz':>6} {'memMHz':>6} {'W':>4} {'gpuC':>4} {'pcap':>5} {'therm':>5} {'hw':>4} | CPU cores used")
     for r in rows:
         d, p = r["decode"], r["prefill"]
-        print(f"{r['mode']:>6} {r['tps']:>6.0f} | {d['steps']:>6} {d['gap_ms']:>5.1f} {d['host_ms']:>5.1f} "
+        print(f"{r['mode']:>7} {r['tps']:>6.0f} | {d['steps']:>6} {d['gap_ms']:>5.1f} {d['host_ms']:>5.1f} "
               f"{d['launch_ms']:>6.1f} {d['wait_ms']:>5.1f} | {p['steps']:>6} {p['gap_ms']:>5.1f} {p['host_ms']:>5.1f} "
               f"{p['launch_ms']:>6.1f} {p['wait_ms']:>6.1f} | {r['gc_ms']:>5.0f} {r['compiles']:>11} | {f(r['cpu_mhz'],'6.0f')} {f(r['cpu_c'],'4.0f')} "
               f"{f(r['gpu_mhz'],'6.0f')} {f(r['mem_mhz'],'6.0f')} {f(r['gpu_w'],'4.0f')} {f(r['gpu_c'],'4.0f')} "
               f"{r['power_cap']:>5.0%} {r['thermal']:>5.0%} {r['hw_slowdown']:>4.0%} | "
               + " ".join(f"{k}={v:.2f}" for k, v in sorted(r["busy"].items())))
+
+
+def same_replies(first, second):
+    """Share of requests with identical text in two runs of the same workload."""
+    pairs = [(a.get("text_sha256"), b.get("text_sha256"))
+             for x, y in zip(first, second) for a, b in zip(x["rows"], y["rows"])]
+    return sum(a is not None and a == b for a, b in pairs) / max(1, len(pairs))
+
+
+def compare_replies(reports):
+    """`reports` lists (mode, runs). Batches differ from run to run, so FP16
+    rounding changes some replies even without any change in settings."""
+    for i, (mode, runs) in enumerate(reports):
+        for other, other_runs in reports[i + 1:]:
+            print(f"identical replies, {mode} vs {other}: {same_replies(runs, other_runs):.1%}")
 
 
 def main():
@@ -185,7 +201,7 @@ def main():
           "| laptop profile:", read("/sys/firmware/acpi/platform_profile") or "unknown",
           "| plugged in:", next((read(d / "online") for d in Path("/sys/class/power_supply").glob("*")
                                  if read(d / "type") == "Mains"), "unknown"), flush=True)
-    rows = []
+    rows, reports = [], []
     with Sampler() as sampler:
         for i, mode in enumerate(a.order):
             out = a.output_dir / f"{i}_{mode}"
@@ -209,6 +225,7 @@ def main():
             except (OSError, ValueError, KeyError) as exc:
                 print(f"  failed: {exc!r}; see {log.name}", flush=True)
                 continue
+            reports.append((mode, runs))
             for run, wave in zip(runs, waves):
                 rows.append(dict(mode=mode, tps=run["summary"]["actual_output_tps"], **describe(wave, sampler.samples)))
     (a.output_dir / "waves.json").write_text(json.dumps(rows, indent=2))
@@ -217,7 +234,8 @@ def main():
         for mode in dict.fromkeys(a.order):
             tps = [r["tps"] for r in rows if r["mode"] == mode]
             if tps:
-                print(f"{mode:>6} average {statistics.mean(tps):.0f} tok/s, from {min(tps):.0f} to {max(tps):.0f}")
+                print(f"{mode:>7} average {statistics.mean(tps):.0f} tok/s, from {min(tps):.0f} to {max(tps):.0f}")
+    compare_replies(reports)
     print(f"\nSaved to {a.output_dir / 'waves.json'}")
 
 

@@ -27,7 +27,21 @@ class FakeGpuWorker(InferenceWorker):
             os.environ["ISOCLINE_INFER_" + flag] = "1"
         os.environ["ISOCLINE_INFER_EXPERIMENTAL_GRAPH_COVERAGE"] = "complete"
         torch.set_num_threads(1)
-        torch.cuda.synchronize = lambda *a, **k: None
+
+        class Gpu:
+            """Runs queued work in the background, strictly in order."""
+            free_at = 0.
+
+            @classmethod
+            def queue(cls, seconds):
+                cls.free_at = max(cls.free_at, time.perf_counter()) + seconds
+                return cls.free_at
+
+            @staticmethod
+            def wait(until):
+                time.sleep(max(0., until - time.perf_counter()))
+
+        torch.cuda.synchronize = lambda *a, **k: Gpu.wait(Gpu.free_at)
         decode, prefill = float(os.environ.get(DECODE_MS, 1)), float(os.environ.get(PREFILL_MS, 1))
         crash, steps = int(os.environ.get(CRASH_AFTER, 0)), [0]
 
@@ -44,7 +58,7 @@ class FakeGpuWorker(InferenceWorker):
                 if crash and steps[0] > crash:
                     raise RuntimeError("fake GPU failure")
                 rows = batch.last_indices.numel()
-                time.sleep((decode if batch.num_tokens == rows else prefill) / 1000)
+                Gpu.queue((decode if batch.num_tokens == rows else prefill) / 1000)
                 last = batch.input_ids[0].index_select(0, batch.last_indices)
                 logits = torch.zeros(rows, 400)
                 logits[torch.arange(rows), 300 + (last * 7 + batch.positions[batch.last_indices]) % 90] = 1
@@ -53,7 +67,16 @@ class FakeGpuWorker(InferenceWorker):
         from isocline_infer.models.tokenizer import Tokenizer
         self.tokenizer = Tokenizer(self.config.model_path)
         self.model = Model()
-        self.executor = BatchedModelExecutor(self.model, num_blocks=self.config.num_blocks, block_size=16)
+
+        class Executor(BatchedModelExecutor):
+            def queue_read(self, tokens):
+                return tokens, Gpu.free_at
+
+            def read_tokens(self, handle):
+                Gpu.wait(handle[1])
+                return handle[0].tolist()
+
+        self.executor = Executor(self.model, num_blocks=self.config.num_blocks, block_size=16)
         for name in ("packed_batch_metadata", "compact_decode_metadata", "block_table_decode"):
             setattr(self.executor, name, True)
         self.scheduler = ContinuousBatchingScheduler(

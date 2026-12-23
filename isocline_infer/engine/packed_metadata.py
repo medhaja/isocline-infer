@@ -3,6 +3,7 @@
 Plan physical slots on the host, then create contiguous non-overlapping
 views into a single int64 tensor. No changes to allocator or graph ownership.
 """
+from isocline_infer.engine.overlap import to_device
 
 
 def plan_metadata(cache, items):
@@ -57,7 +58,6 @@ def plan_mixed_direct(cache,items):
 
 def build_packed_batch(cache, items, device, *, include_graph_rows=False,
                        allow_mixed_block_table=False):
-    import torch
     from isocline_infer.engine.batch import BatchSegment, PackedBatch
     tokens, positions, writes, last, reads, specs = plan_metadata(cache,items)
     n, count = len(tokens),len(last)
@@ -75,7 +75,7 @@ def build_packed_batch(cache, items, device, *, include_graph_rows=False,
         elif os.environ.get(EXTENDED_FLAG,"0")=="1":
             prefill=plan(cache,items,leading_decode(items))
     prefill_extra=(prefill[0]+prefill[1]+prefill[2]) if prefill is not None else []
-    flat = torch.tensor(tokens+positions+writes+last+reads+descriptors+extra+prefill_extra,device=device,dtype=torch.long)
+    flat = to_device(tokens+positions+writes+last+reads+descriptors+extra+prefill_extra,device)
     read_base = 3*n+count
     segments = [BatchSegment(request_id=request_id,start=start,end=end,
                               past_length=past,read_slots=flat.narrow(0,read_base+off,length))
@@ -171,7 +171,7 @@ def build_ragged_direct(cache,items,device):
         return None
     tokens,positions,writes,last,tables,nb,width,lengths=plan
     n=len(items)
-    flat=torch.tensor(tokens+positions+writes+last+tables,device=device,dtype=torch.long)
+    flat=to_device(tokens+positions+writes+last+tables,device)
     table=flat[4*n:].view(n,nb)
     # Only actual valid physical slots escape in segment views; sentinel
     # padded slots exist solely in masked block-table metadata.
@@ -201,7 +201,7 @@ def build_compact_batch(cache, items, device, *, allow_block_table=False):
     tokens,positions,writes,last,tables,nblocks,width=plan
     n=len(items)
     bs=cache.block_size
-    flat=torch.tensor(tokens+positions+writes+last+tables,device=device,dtype=torch.long)
+    flat=to_device(tokens+positions+writes+last+tables,device)
     table=flat[4*n:].view(n,nblocks)
     # Physical block ownership/COW has already been resolved by the allocator.
     # The last incomplete block is sliced before any KV index is dereferenced.

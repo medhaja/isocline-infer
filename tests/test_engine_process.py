@@ -82,9 +82,10 @@ def outputs(c):
     return out, sum(n for _, n in prompts)
 
 
-def test_same_output_and_counters_as_in_process(tokenizer_path):
+def test_same_output_and_counters_as_in_process(tokenizer_path, monkeypatch):
     results = []
-    for separate in (False, True):
+    for separate, overlapped in ((False, "0"), (True, "0"), (False, "1"), (True, "1")):
+        monkeypatch.setenv("ISOCLINE_INFER_OVERLAP", overlapped)
         with client(tokenizer_path, separate) as c:
             text, total = outputs(c)
             assert all(text)
@@ -94,10 +95,12 @@ def test_same_output_and_counters_as_in_process(tokenizer_path):
             assert m["scheduler"]["kv"]["active_requests"] == 0
             assert "idle_coalesce" in m
             results.append(text)
-    assert results[0] == results[1]
+    assert all(r == results[0] for r in results)
 
 
-def test_validation_overload_and_cancel(tokenizer_path, monkeypatch):
+@pytest.mark.parametrize("overlapped", ("0", "1"))
+def test_validation_overload_and_cancel(tokenizer_path, monkeypatch, overlapped):
+    monkeypatch.setenv("ISOCLINE_INFER_OVERLAP", overlapped)
     monkeypatch.setenv(DECODE_MS, "20")
     with client(tokenizer_path, True, max_pending_requests=2, max_prompt_tokens=50) as c:
         assert c.post("/v1/completions", json=body("x" * 60, 4)).status_code == 400
@@ -127,7 +130,9 @@ def test_validation_overload_and_cancel(tokenizer_path, monkeypatch):
         assert c.post("/v1/completions", json=body("abc", 4)).status_code == 200
 
 
-def test_engine_failure_reaches_clients(tokenizer_path, monkeypatch):
+@pytest.mark.parametrize("overlapped", ("0", "1"))
+def test_engine_failure_reaches_clients(tokenizer_path, monkeypatch, overlapped):
+    monkeypatch.setenv("ISOCLINE_INFER_OVERLAP", overlapped)
     monkeypatch.setenv(CRASH_AFTER, "5")
     with client(tokenizer_path, True) as c:
         assert c.post("/v1/completions", json=body("abc", 50)).status_code == 503

@@ -46,6 +46,9 @@ class InferenceRequest:
 
     computed_work: int = 0
 
+    # Tokens sampled by queued GPU steps that the CPU has not read yet.
+    inflight: int = 0
+
     @property
     def known_tokens(self):
 
@@ -67,6 +70,7 @@ class InferenceRequest:
         return (
             len(self.prompt_tokens)
             + len(self.output_tokens)
+            + self.inflight
             - self.computed_length
         )
 
@@ -74,7 +78,7 @@ class InferenceRequest:
     def is_decode(self):
 
         return (
-            len(self.output_tokens) > 0
+            len(self.output_tokens) + self.inflight > 0
             and self.pending_tokens == 1
         )
 
