@@ -23,12 +23,13 @@ PROFILES = {
     "large-int4": ("3b", "int4_stream", "fp16", "legacy", 2048, 4),
 }
 # "small-fast" on top of "small-fp16": the settings measured on Linux by
-# benchmarks/run_linux_step_trace.py (order "overlap"). Up to 256 requests at
+# benchmarks/run_linux_high_concurrency_http.py with --engine-process
+# --int8-gate-up --overlap --attention-loop 64x4. Up to 256 requests at
 # once and 512 tokens each; longer requests would leave the tested fast path.
 FAST_ENVIRONMENT = {"ISOCLINE_INFER_"+k: v for k,v in dict(
     INT8_GATE_UP="1", FP16_ACCUMULATION="all", OVERLAP="1", STREAM_FLUSH_MS="50.0", STEP_TRACE="",
     PADDED_GRAPH="0", HIGH_CONCURRENCY_GRAPH="1", MAX_CONTEXT_PADDING_RATIO="2.0", MAX_DECODE_GRAPHS="36",
-    SHARED_GRAPH_MEMORY="1", WARMUP="1", BLOCK_TABLE_ANY_LENGTHS="1",
+    SHARED_GRAPH_MEMORY="1", WARMUP="1", BLOCK_TABLE_ANY_LENGTHS="1", BLOCK_GQA_LOOP="64x4",
     PACKED_BATCH_METADATA="1", COMPACT_DECODE_METADATA="1", CHUNKED_DECODE="1", CHUNKED_DECODE_ALIGNMENT="1",
     BLOCK_TABLE_GQA="1", BLOCK_TABLE_GQA_GRAPH="1", EXPERIMENTAL_RAGGED_BLOCK_GRAPH="1",
     EXPERIMENTAL_DYNAMIC_BLOCK_GRAPH="1", EXPERIMENTAL_DYNAMIC_EAGER_FALLBACK="1",

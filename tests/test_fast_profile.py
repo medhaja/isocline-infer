@@ -25,7 +25,8 @@ def test_launcher_uses_exactly_the_measured_settings(model_path):
     measured = plan("small-fp16", model_path=model_path)["environment"]
     measured.update(isocline_overrides("isocline_complete", geometry(256, 128, 128)))
     measured.update(ISOCLINE_INFER_FP16_ACCUMULATION="all", ISOCLINE_INFER_STREAM_FLUSH_MS="50.0",
-                    ISOCLINE_INFER_STEP_TRACE="", ISOCLINE_INFER_INT8_GATE_UP="1", ISOCLINE_INFER_OVERLAP="1")
+                    ISOCLINE_INFER_STEP_TRACE="", ISOCLINE_INFER_INT8_GATE_UP="1", ISOCLINE_INFER_OVERLAP="1",
+                    ISOCLINE_INFER_BLOCK_GQA_LOOP="64x4")
     p = plan("small-fast", model_path=model_path)
     assert p["environment"] == measured and p["engine_process"]
     config = ServerConfig(**p["config"])

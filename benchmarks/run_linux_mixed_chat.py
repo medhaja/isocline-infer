@@ -53,7 +53,7 @@ def main():
     p.add_argument("--output", type=Path, required=True)
     p.add_argument("--users", type=int, nargs="+", default=list(REQUESTS))
     p.add_argument("--text-file", type=Path)
-    p.add_argument("--attention-loop", default="0", help="See run_linux_attention_loop")
+    p.add_argument("--attention-loop", default="64x4", help="As in small-fast; see run_linux_attention_loop")
     p.add_argument("--skip-off", action="store_true", help="One run per user count, any lengths on")
     a = p.parse_args()
     if a.output.exists() or not all(1 <= n <= 256 for n in a.users):
