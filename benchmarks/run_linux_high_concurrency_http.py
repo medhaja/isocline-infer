@@ -115,6 +115,7 @@ def isocline_overrides(profile,g):
         ISOCLINE_INFER_MAX_DECODE_GRAPHS="36" if complete else "6",
         ISOCLINE_INFER_SHARED_GRAPH_MEMORY="1" if complete else "0",
         ISOCLINE_INFER_WARMUP="1" if complete else "0",
+        ISOCLINE_INFER_BLOCK_TABLE_ANY_LENGTHS="1" if complete else "0",
         ISOCLINE_INFER_PROFILE="0",ISOCLINE_INFER_GRAPH_PROFILE="0",
         ISOCLINE_INFER_IDLE_COALESCE_MS="0",ISOCLINE_INFER_BLOCK_TABLE_GQA="1",
         ISOCLINE_INFER_BLOCK_TABLE_GQA_GRAPH="1",

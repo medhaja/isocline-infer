@@ -134,10 +134,13 @@ def plan_compact(cache, items, *, allow_block_table=False):
 
 def plan_ragged_direct(cache,items,*,coverage=True):
     """Trusted variable-length pure decode; pad block IDs with -1 only."""
-    from isocline_infer.models.block_table_decode import ragged_bucket
+    from isocline_infer.models.block_table_decode import any_lengths,ragged_bucket
     n=len(items)
-    if any(getattr(item,"is_decode",False) is not True
-           or len(item.token_ids)!=1 for item in items):
+    # The last token of a prompt read in chunks is computed exactly like a
+    # decode token: one query over that request's own history.
+    tail=any_lengths()
+    if any(len(item.token_ids)!=1 or not (getattr(item,"is_decode",False) is True
+           or tail and item.state.length>0) for item in items):
         return None
     lengths=[item.state.length+1 for item in items]
     width=ragged_bucket(n,lengths,cache.block_size,coverage=coverage)

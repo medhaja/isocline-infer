@@ -10,6 +10,7 @@ RAGGED_FLAG = "ISOCLINE_INFER_EXPERIMENTAL_RAGGED_BLOCK_GRAPH"
 RAGGED_ROWS = (16, 32, 64, 128, 256)
 RAGGED_BUCKETS = (64, 128, 256, 512)
 DYNAMIC_FLAG = "ISOCLINE_INFER_EXPERIMENTAL_DYNAMIC_BLOCK_GRAPH"
+ANY_LENGTHS_FLAG = "ISOCLINE_INFER_BLOCK_TABLE_ANY_LENGTHS"
 DYNAMIC_EAGER_FLAG = "ISOCLINE_INFER_EXPERIMENTAL_DYNAMIC_EAGER_FALLBACK"
 MIXED_FLAG = "ISOCLINE_INFER_EXPERIMENTAL_MIXED_BLOCK_GQA"
 COVERAGE_FLAG = "ISOCLINE_INFER_EXPERIMENTAL_GRAPH_COVERAGE"
@@ -60,10 +61,28 @@ def dynamic_graph_bucket(rows):
     return size if allowed else None
 
 
+def any_lengths():
+    """Accept every mix of context lengths, and any row count in mixed steps.
+
+    Refused rows cost far more than padding: a mixed step then runs attention
+    one request at a time in every layer, and a decode step gets no graph. The
+    kernel never reads padded slots, so padding only costs some arithmetic.
+    """
+    value=os.environ.get(ANY_LENGTHS_FLAG,"0")
+    if value not in ("0","1"):
+        raise ValueError(f"{ANY_LENGTHS_FLAG} must be 0 or 1")
+    return value=="1" and dynamic_rows_enabled()
+
+
 def ragged_bucket(rows,lengths,block_size,*,coverage=True):
     """Opt-in exact rows and logical context buckets. Small rows only for
-    explicitly extended pure-decode graph metadata, never mixed planning.
+    explicitly extended pure-decode graph metadata, never mixed planning,
+    unless any_lengths() lifts both limits.
     """
+    if any_lengths():
+        if block_size!=16 or not 1<=rows<=256 or len(lengths)!=rows or min(lengths)<2:
+            return None
+        return next((w for w in RAGGED_BUCKETS if w>=max(lengths)),None)
     minimum=1 if coverage and coverage_mode()=="complete" else 16
     if (os.environ.get(RAGGED_FLAG,"0")!="1" or block_size!=16
             or (rows not in RAGGED_ROWS and not (dynamic_rows_enabled() and minimum<=rows<=256))

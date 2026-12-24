@@ -25,8 +25,10 @@ def plan(config, num_blocks, block_size):
     """(rows, prompt length, output tokens) groups covering each graph shape."""
     groups = []
     for width in RAGGED_BUCKETS:
-        # Just over half the bucket, so that padding stays within its limit.
-        prompt = width // 2 + 1
+        # Just over half the bucket, so that padding stays within its limit. The
+        # extra 8 keep a prompt's last chunk from being a single token, which
+        # the registry would record as a shape of its own.
+        prompt = width // 2 + 8
         for rows in COVERAGE_ROWS:
             if rows > config.max_running_requests:
                 continue
@@ -53,6 +55,8 @@ def run(executor, tokenizer, config, scheduler_class):
                 max_new_tokens=output, ignore_eos=True))
         scheduler.run_until_complete()
     graphs = executor.decode_graphs
+    refused = len(graphs.registry_misses) if graphs else 0
     print(f"[Isocline Infer] Warmup: {len(graphs.entries) if graphs else 0} CUDA graphs, "
+          + (f"{refused} shapes did not fit and will be slow, " if refused else "") +
           f"{time.perf_counter() - started:.1f} s", flush=True)
     return groups
