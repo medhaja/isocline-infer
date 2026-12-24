@@ -5,6 +5,8 @@ Trusted scheduler-owned physical block IDs, logical lengths and block size 16.
 No serving dispatch or graph policy changes. FP16 legacy rounding stages are
 preserved, but reduction order is not guaranteed bitwise equal to PyTorch.
 """
+import os
+
 import torch
 import triton
 import triton.language as tl
@@ -42,6 +44,55 @@ def _block_gqa(Q,K,V,TABLE,LENS,Y,B,QH64,NB:tl.constexpr,CAP:tl.constexpr,
              g[:,None]<7)
 
 
+# _block_gqa needs 80 KiB of shared memory per program at 512 tokens, so an SM
+# holds one program and idles while it waits for memory. This version walks the
+# real length in pieces of T tokens: about 21 KiB at T=64, no work for padding,
+# and Triton fetches the next piece while computing the current one. The softmax
+# is accumulated in FP32, so it rounds less often but not bitwise equally.
+@triton.jit(do_not_specialize=["B","QH64"],do_not_specialize_on_alignment=["TABLE","LENS"])
+def _block_gqa_loop(Q,K,V,TABLE,LENS,Y,B,QH64,NB:tl.constexpr,
+                    QR:tl.constexpr,QD:tl.constexpr,T:tl.constexpr):
+    r=tl.program_id(0)
+    h=tl.program_id(1)
+    g=tl.arange(0,16)
+    d=tl.arange(0,64)
+    j=tl.arange(0,T)
+    length=tl.load(LENS+r).to(tl.int32)
+    length=tl.where(length<NB*16,length,NB*16)
+    q=tl.load(Q+(h*7+g[:,None])*QH64*64+r*QR+d[None,:]*QD,
+              g[:,None]<7,other=0)
+    peak=tl.full((16,),-float("inf"),tl.float32)
+    total=tl.zeros((16,),tl.float32)
+    out=tl.zeros((16,64),tl.float32)
+    for s in range(0,length,T):
+        valid=s+j<length
+        slot=tl.load(TABLE+r*NB+(s+j)//16,valid,other=0)*16+j%16
+        k=tl.load(K+slot[None,:]*128+h*64+d[:,None],valid[None,:],other=0)
+        x=tl.dot(q,k,out_dtype=tl.float32)*0.125
+        x=tl.where(valid[None,:],x,-float("inf"))
+        top=tl.maximum(peak,tl.max(x,axis=1))
+        keep=tl.exp(peak-top)
+        p=tl.exp(x-top[:,None])
+        total=total*keep+tl.sum(p,axis=1)
+        v=tl.load(V+slot[:,None]*128+h*64+d[None,:],valid[:,None],other=0)
+        out=out*keep[:,None]+tl.dot(p.to(tl.float16),v,out_dtype=tl.float32)
+        peak=top
+    tl.store(Y+((h*7+g[:,None])*B+r)*64+d[None,:],
+             (out/total[:,None]).to(tl.float16),g[:,None]<7)
+
+
+LOOP_FLAG="ISOCLINE_INFER_BLOCK_GQA_LOOP"
+LOOPS={"0":None,**{f"{t}x{w}":(t,w) for t,w in ((32,4),(64,4),(64,8),(128,4),(128,8))}}
+
+
+def loop_shape():
+    """(tokens per piece, warps), or None for the single-pass kernel."""
+    value=os.environ.get(LOOP_FLAG,"0")
+    if value not in LOOPS:
+        raise ValueError(f"{LOOP_FLAG} must be one of {', '.join(LOOPS)}")
+    return LOOPS[value]
+
+
 def block_table_gqa(q,k,v,table,lengths,*,warps=4):
     """K/V shape [physical_blocks,16,2,64]; q [1,14,rows,64].
 
@@ -69,6 +120,11 @@ def block_table_gqa(q,k,v,table,lengths,*,warps=4):
     if q.stride(1)%64:
         raise ValueError("Unsupported query head stride")
     y=torch.empty((1,14,b,64),device=q.device,dtype=q.dtype)
+    loop=loop_shape()
+    if loop is not None:
+        _block_gqa_loop[(b,2)](q,k,v,table,lengths,y,b,q.stride(1)//64,nb,
+                               q.stride(2),q.stride(3),loop[0],num_warps=loop[1])
+        return y
     _block_gqa[(b,2)](q,k,v,table,lengths,y,b,q.stride(1)//64,nb,k.shape[0],
                       q.stride(2),q.stride(3),
                       max(16,triton.next_power_of_2(nb*16)),num_warps=warps)

@@ -4,13 +4,15 @@ import torch
 
 pytest.importorskip("triton")
 
-from isocline_infer.kernels.block_table_gqa import _block_gqa, block_table_gqa  # noqa: E402
+from isocline_infer.kernels.block_table_gqa import (  # noqa: E402
+    LOOP_FLAG, LOOPS, _block_gqa, _block_gqa_loop, block_table_gqa, loop_shape)
 from isocline_infer.kernels.mixed_prefill_gqa import _prefill  # noqa: E402
 from isocline_infer.kernels.prefill_rope_write import _rope_write  # noqa: E402
 
 
 @pytest.mark.parametrize("kernel,runtime,metadata", [
     (_block_gqa, ("B", "QH64"), ("TABLE", "LENS")),
+    (_block_gqa_loop, ("B", "QH64"), ("TABLE", "LENS")),
     (_prefill, ("ROWS",), ("TABLE", "DESC", "TILES")),
     (_rope_write, ("T",), ("SLOTS",))])
 def test_changing_shapes_are_runtime_arguments(kernel, runtime, metadata):
@@ -23,7 +25,9 @@ def test_changing_shapes_are_runtime_arguments(kernel, runtime, metadata):
 
 @pytest.mark.skipif(not torch.cuda.is_available() or torch.cuda.get_device_capability() != (8, 6),
                     reason="SM86 required")
-def test_one_kernel_serves_every_row_count_exactly():
+@pytest.mark.parametrize("loop", ("0", "64x4"))
+def test_one_kernel_serves_every_row_count_exactly(monkeypatch, loop):
+    monkeypatch.setenv(LOOP_FLAG, loop)
     from triton.runtime.jit import JITFunction
     rows, blocks = 96, 8
     g = torch.Generator("cuda").manual_seed(4)
@@ -47,3 +51,39 @@ def test_one_kernel_serves_every_row_count_exactly():
         finally:
             JITFunction.compiled_hook = previous
     assert not compiled
+
+
+def test_loop_setting(monkeypatch):
+    monkeypatch.delenv(LOOP_FLAG, raising=False)
+    assert loop_shape() is None
+    monkeypatch.setenv(LOOP_FLAG, "64x4")
+    assert loop_shape() == (64, 4)
+    monkeypatch.setenv(LOOP_FLAG, "1")
+    with pytest.raises(ValueError):
+        loop_shape()
+
+
+def test_benchmark_passes_the_loop_setting_to_the_server():
+    from benchmarks.run_linux_high_concurrency_http import geometry, launch_command
+    g = geometry(256, 128, 128)
+    on = launch_command("isocline_complete", "model", 8000, g, attention_loop="64x4")
+    assert on[on.index("--attention-loop") + 1] == "64x4"
+    assert "--attention-loop" not in launch_command("isocline_complete", "model", 8000, g)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available() or torch.cuda.get_device_capability() != (8, 6),
+                    reason="SM86 required")
+def test_loops_are_at_least_as_accurate_as_one_pass(monkeypatch):
+    from benchmarks.run_linux_attention_loop import exact, inputs
+    with torch.inference_mode():
+        for rows, width in ((37, 64), (64, 512)):
+            data = inputs(torch, rows, width, blocks=4096)
+            lengths = data[-1]
+            lengths[:5] = torch.tensor([1, 16, 17, width - 1, width], device="cuda")
+            want, error = exact(torch, *data), {}
+            for name in LOOPS:
+                monkeypatch.setenv(LOOP_FLAG, name)
+                got = block_table_gqa(*data, warps=8).float()
+                assert torch.isfinite(got).all()
+                error[name] = float((got - want).abs().mean())
+            assert max(error.values()) <= 1.05 * error["0"] < 1e-2, error

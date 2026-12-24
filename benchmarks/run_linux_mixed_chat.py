@@ -53,6 +53,8 @@ def main():
     p.add_argument("--output", type=Path, required=True)
     p.add_argument("--users", type=int, nargs="+", default=list(REQUESTS))
     p.add_argument("--text-file", type=Path)
+    p.add_argument("--attention-loop", default="0", help="See run_linux_attention_loop")
+    p.add_argument("--skip-off", action="store_true", help="One run per user count, any lengths on")
     a = p.parse_args()
     if a.output.exists() or not all(1 <= n <= 256 for n in a.users):
         p.error("Fresh --output file and 1 to 256 users required")
@@ -61,6 +63,7 @@ def main():
     from run_isocline_infer_v2 import FAST_CONFIG, clean_environment, plan
     settings = plan("small-fp16", model_path=a.model_path)["environment"]
     settings.update(isocline_overrides("isocline_complete", None))
+    settings["ISOCLINE_INFER_BLOCK_GQA_LOOP"] = a.attention_loop
     env = clean_environment(os.environ, settings)
     os.environ.clear()
     os.environ.update(env)
@@ -94,7 +97,7 @@ def main():
     rows, replies = [], []
     for users in a.users:
         work = chat_work(ids, REQUESTS.get(users, max(40, 2 * users)))
-        for any_lengths in (True, False, True):
+        for any_lengths in (True,) if a.skip_off else (True, False, True):
             print(f"{users} users, any lengths {'on' if any_lengths else 'off'}...", flush=True)
             out, row = measure(executor, work, users, any_lengths)
             rows.append(dict(users=users, any_lengths=any_lengths, **row))

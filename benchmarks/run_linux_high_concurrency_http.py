@@ -59,12 +59,13 @@ def replace_arg(cmd,flag,value):
     cmd[cmd.index(flag)+1]=str(value)
 
 
-def launch_command(engine,model,port,g,sglang_python=None,*,accumulation="off",flush_ms=0.,engine_process=False,step_trace=None,int8_gate_up=False,overlap=False):
+def launch_command(engine,model,port,g,sglang_python=None,*,accumulation="off",flush_ms=0.,engine_process=False,step_trace=None,int8_gate_up=False,overlap=False,attention_loop="0"):
     if engine in ISO:
         extra=([] if accumulation=="off" else ["--fp16-accumulation",accumulation])+(
             [] if not flush_ms else ["--stream-flush-ms",str(flush_ms)])+(["--engine-process"] if engine_process else [])+(
             [] if step_trace is None else ["--step-trace",str(step_trace)])+(
-            ["--int8-gate-up"] if int8_gate_up else [])+(["--overlap"] if overlap else [])
+            ["--int8-gate-up"] if int8_gate_up else [])+(["--overlap"] if overlap else [])+(
+            ["--attention-loop",attention_loop] if attention_loop!="0" else [])
         return [sys.executable,"-u","-m","benchmarks.run_linux_high_concurrency_http",
                 "--serve-profile",engine,"--model-path",str(model),"--port",str(port),
                 "--concurrency",str(g["concurrency"]),"--length",str(g["prompt_tokens"]),
@@ -132,7 +133,7 @@ def isocline_overrides(profile,g):
         ISOCLINE_INFER_EXPERIMENTAL_DECODE_ROPE="off")
 
 
-def serve_iso(profile,model,port,g,accumulation="off",flush_ms=0.,engine_process=False,step_trace="",int8_gate_up=False,overlap=False):
+def serve_iso(profile,model,port,g,accumulation="off",flush_ms=0.,engine_process=False,step_trace="",int8_gate_up=False,overlap=False,attention_loop="0"):
     from run_isocline_infer_v2 import plan,serve
     p=plan("small-fp16",model_path=model,port=port)
     p["config"].update(num_blocks=g["blocks"],block_size=BLOCK,
@@ -146,7 +147,8 @@ def serve_iso(profile,model,port,g,accumulation="off",flush_ms=0.,engine_process
                             ISOCLINE_INFER_STREAM_FLUSH_MS=str(flush_ms),
                             ISOCLINE_INFER_STEP_TRACE=step_trace or "",
                             ISOCLINE_INFER_INT8_GATE_UP=str(int(int8_gate_up)),
-                            ISOCLINE_INFER_OVERLAP=str(int(overlap)))
+                            ISOCLINE_INFER_OVERLAP=str(int(overlap)),
+                            ISOCLINE_INFER_BLOCK_GQA_LOOP=attention_loop)
     p["engine_process"]=engine_process
     print(json.dumps(p,indent=2),flush=True)
     serve(p)
@@ -282,6 +284,8 @@ def main():
     p.add_argument("--step-trace",nargs="?",const="1",default="",help="Isocline only; time every engine step")
     p.add_argument("--int8-gate-up",action="store_true",help="Isocline only; INT8 MLP gate/up for prompts and decode")
     p.add_argument("--overlap",action="store_true",help="Isocline only; queue the next step while the GPU runs this one")
+    p.add_argument("--attention-loop",choices=("0","32x4","64x4","64x8","128x4","128x8"),default="0",
+                   help="Isocline only; tokens per piece x warps, see run_linux_attention_loop")
     p.add_argument("--serve-profile",choices=ISO,help=argparse.SUPPRESS)
     a=p.parse_args()
     if sys.platform!="linux":p.error("Linux only")
@@ -289,7 +293,7 @@ def main():
     if a.serve_profile:
         if len(a.concurrency)!=1:p.error("One server concurrency required")
         serve_iso(a.serve_profile,a.model_path,a.port,geometry(a.concurrency[0],a.length,a.cap),
-                  a.fp16_accumulation,a.stream_flush_ms,a.engine_process,a.step_trace,a.int8_gate_up,a.overlap)
+                  a.fp16_accumulation,a.stream_flush_ms,a.engine_process,a.step_trace,a.int8_gate_up,a.overlap,a.attention_loop)
         return
     try:
         g=check_options(a.concurrency,a.length,a.cap,a.requests,a.repeats,a.engines,a.sweeps)
@@ -325,7 +329,7 @@ def main():
     save(a.output_dir/"workload.json",manifest)
     meta=dict(complete=False,production_qualified=False,model=str(model),
         commit=subprocess.check_output(["git","rev-parse","HEAD"],cwd=ROOT,text=True).strip(),
-        geometry=g,fp16_accumulation=a.fp16_accumulation,stream_flush_ms=a.stream_flush_ms,engine_process=a.engine_process,int8_gate_up=a.int8_gate_up,overlap=a.overlap,workload_sha256=digest(manifest),runtimes=runtimes,sweeps=[])
+        geometry=g,fp16_accumulation=a.fp16_accumulation,stream_flush_ms=a.stream_flush_ms,engine_process=a.engine_process,int8_gate_up=a.int8_gate_up,overlap=a.overlap,attention_loop=a.attention_loop,workload_sha256=digest(manifest),runtimes=runtimes,sweeps=[])
     def persist():save(a.output_dir/"summary.json",meta)
     persist()
     for i in range(a.sweeps):
@@ -342,7 +346,7 @@ def main():
                     launch_command=launch_command(engine,model,a.port,g,a.sglang_python,
                         accumulation=a.fp16_accumulation,flush_ms=a.stream_flush_ms,engine_process=a.engine_process,
                         step_trace=(folder/"steps.jsonl").resolve() if a.step_trace else None,
-                        int8_gate_up=a.int8_gate_up,overlap=a.overlap),
+                        int8_gate_up=a.int8_gate_up,overlap=a.overlap,attention_loop=a.attention_loop),
                     launch_env=sgl_env if engine=="sglang" else env,
                     capacity_reader=sglang_capacity if engine=="sglang" else capture_capacity,
                     checkpoint=checkpoint_writer(a.port,folder/"case_metrics.json") if engine in ISO else None)
