@@ -286,6 +286,11 @@ class BatchedDecodeGraphs:
         self.context_buckets = parse_context_buckets(os.environ.get("ISOCLINE_INFER_GRAPH_MAX_CONTEXT", "512"))
         self.long_graph_max_batch = parse_long_graph_batch(os.environ.get("ISOCLINE_INFER_LONG_GRAPH_MAX_BATCH", "4"))
         self.max_graphs = max(0, int(os.environ.get("ISOCLINE_INFER_MAX_DECODE_GRAPHS", "6")))
+        # One memory pool for all graphs instead of one each. Graphs replay one
+        # after another on one stream and each result is copied out before the
+        # next replay is queued, so they can reuse the same working memory.
+        self.shared_memory = os.environ.get("ISOCLINE_INFER_SHARED_GRAPH_MEMORY", "0") == "1"
+        self.capture_stream = self.capture_pool = None
         self.captures = 0
         self.replays = 0
         self.fallbacks = 0
@@ -377,6 +382,7 @@ class BatchedDecodeGraphs:
             "context_buckets": list(self.context_buckets),
             "long_graph_max_batch": self.long_graph_max_batch,
             "registry_capacity": self.max_graphs,
+            "shared_graph_memory": self.shared_memory,
             "high_concurrency_enabled": self.high_concurrency,
             "block_table_graph_enabled": self.block_table_graph,
             "dynamic_block_graph_enabled": self.dynamic_block_graph,
@@ -470,7 +476,14 @@ class BatchedDecodeGraphs:
         # batch. No logical lengths are committed until the executor returns.
         start = time.perf_counter()
         current = torch.cuda.current_stream(self.device)
-        stream = torch.cuda.Stream(device=self.device)
+        if getattr(self, "shared_memory", False):
+            # Pool memory is only reused between captures on the same stream.
+            if self.capture_stream is None:
+                self.capture_stream = torch.cuda.Stream(device=self.device)
+                self.capture_pool = torch.cuda.graph_pool_handle()
+            stream = self.capture_stream
+        else:
+            stream = torch.cuda.Stream(device=self.device)
         stream.wait_stream(current)
         with torch.cuda.stream(stream):
             for _ in range(2):
@@ -478,7 +491,7 @@ class BatchedDecodeGraphs:
         current.wait_stream(stream)
         torch.cuda.synchronize(self.device)
         entry.graph = torch.cuda.CUDAGraph()
-        with torch.cuda.graph(entry.graph, stream=stream):
+        with torch.cuda.graph(entry.graph, stream=stream, pool=getattr(self, "capture_pool", None)):
             entry.logits = self._forward(entry)
         torch.cuda.synchronize(self.device)
         self.capture_ms += (time.perf_counter() - start) * 1000

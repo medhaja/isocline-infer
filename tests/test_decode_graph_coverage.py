@@ -68,6 +68,12 @@ class Host(unittest.TestCase):
                      "PyTorch and Triton required")
 class GPU(unittest.TestCase):
     def test_graph_capture_and_refresh_across_all_eight_buckets(self):
+        # Shared memory must not let one graph's replay disturb another's.
+        for shared in ("0","1"):
+            with self.subTest(shared=shared):
+                self.capture_and_refresh(shared)
+
+    def capture_and_refresh(self,shared):
         import torch
         from isocline_infer.engine.batched_graph import BatchedDecodeGraphs
         from isocline_infer.engine.packed_metadata import build_ragged_direct
@@ -78,7 +84,7 @@ class GPU(unittest.TestCase):
         flags={**FLAGS,"ISOCLINE_INFER_HIGH_CONCURRENCY_GRAPH":"1",
             "ISOCLINE_INFER_REUSE_GRAPH_METADATA":"1","ISOCLINE_INFER_BLOCK_TABLE_GQA":"1",
             "ISOCLINE_INFER_BLOCK_TABLE_GQA_GRAPH":"1","ISOCLINE_INFER_PADDED_GRAPH":"0",
-            "ISOCLINE_INFER_FUSED_GRAPH_METADATA":"0","ISOCLINE_INFER_MAX_DECODE_GRAPHS":"8",
+            "ISOCLINE_INFER_FUSED_GRAPH_METADATA":"0","ISOCLINE_INFER_MAX_DECODE_GRAPHS":"8","ISOCLINE_INFER_SHARED_GRAPH_MEMORY":shared,
             "ISOCLINE_INFER_ATTENTION_PRECISION":"legacy",
             "ISOCLINE_INFER_EXPERIMENTAL_DYNAMIC_EAGER_FALLBACK":"1"}
         with torch.inference_mode(),patch.dict("os.environ",flags):

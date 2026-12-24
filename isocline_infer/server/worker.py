@@ -17,6 +17,7 @@ from isocline_infer.engine.batch_executor import (
     BatchedModelExecutor
 )
 from isocline_infer.kernels.preload import preload_cuda_extensions
+from isocline_infer.engine import warmup
 from isocline_infer.engine.scheduler import (
     ContinuousBatchingScheduler
 )
@@ -241,6 +242,14 @@ class InferenceWorker:
                 enable_preemption=True
             )
         )
+
+        if warmup.enabled():
+            warmup.run(
+                self.executor,
+                self.tokenizer,
+                self.scheduler.config,
+                ContinuousBatchingScheduler
+            )
 
         startup_event("worker.scheduler.end")
         startup_event("worker.synchronize.begin")

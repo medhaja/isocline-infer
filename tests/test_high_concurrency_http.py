@@ -51,12 +51,13 @@ class Host(unittest.TestCase):
         r=isocline_overrides("isocline_reference",g)
         c=isocline_overrides("isocline_complete",g)
         self.assertEqual({k for k in r if r[k]!=c[k]},
-            {"ISOCLINE_INFER_MAX_DECODE_GRAPHS","ISOCLINE_INFER_EXPERIMENTAL_GRAPH_COVERAGE"})
+            {"ISOCLINE_INFER_MAX_DECODE_GRAPHS","ISOCLINE_INFER_EXPERIMENTAL_GRAPH_COVERAGE",
+             "ISOCLINE_INFER_SHARED_GRAPH_MEMORY","ISOCLINE_INFER_WARMUP"})
         self.assertEqual(c["ISOCLINE_INFER_WEIGHT_QUANTIZATION"],"fp16")
         self.assertEqual(c["ISOCLINE_INFER_KV_CACHE_DTYPE"],"fp16")
         self.assertEqual(c["ISOCLINE_INFER_W8A8_MODE"],"off")
         self.assertEqual(c["ISOCLINE_INFER_EXPERIMENTAL_DECODE_ROPE"],"off")
-        self.assertEqual(c["ISOCLINE_INFER_MAX_DECODE_GRAPHS"],"9")
+        self.assertEqual(c["ISOCLINE_INFER_MAX_DECODE_GRAPHS"],"36")
         self.assertEqual(arg(launch_command("isocline_complete","model",8011,g),"--concurrency"),"256")
 
     @staticmethod
